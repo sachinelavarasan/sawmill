@@ -27,7 +27,7 @@ export function PeopleLock() {
   const t = useT();
   const lock = useAppLock();
   const { user } = useSession();
-  const { people: all } = useMillPeople();
+  const { people: all, millName } = useMillPeople();
   const active = useMemo(() => all.filter((p) => p.active), [all]);
   // the person signed in last first, then admins, then by name
   const ordered = useMemo(
@@ -40,6 +40,20 @@ export function PeopleLock() {
   const [code, setCode] = useState('');
   const [firstPin, setFirstPin] = useState('');
   const person = active.find((p) => p.id === who) ?? active[0];
+  // after too many wrong PINs: the seconds left, counting down live under the dots
+  const [, setTick] = useState(0);
+  const waitLeft = Math.max(0, Math.ceil((lock.blockedUntil - Date.now()) / 1000));
+  useEffect(() => {
+    if (lock.blockedUntil <= Date.now()) return;
+    const id = setInterval(() => {
+      setTick((n) => n + 1);
+      if (Date.now() >= lock.blockedUntil) {
+        clearInterval(id);
+        setError(null);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [lock.blockedUntil]);
 
   // each time the lock comes up: choose again (or straight to the PIN when only one person)
   useEffect(() => {
@@ -66,9 +80,16 @@ export function PeopleLock() {
       <View className="flex-1 gap-5">
         <View className="items-center gap-3">
           <BrandMark size="sm" onDark={false} />
-          <Text className="text-center text-[22px] font-bold tracking-tight text-foreground font-display" accessibilityRole="header">
-            {t('whoIsUsing')}
-          </Text>
+          <View className="items-center gap-0.5">
+            <Text className="text-center text-[22px] font-bold tracking-tight text-foreground font-display" accessibilityRole="header">
+              {t('whoIsUsing')}
+            </Text>
+            {!!millName && (
+              <Text className="text-center text-[14px] text-muted-foreground" numberOfLines={1}>
+                {millName}
+              </Text>
+            )}
+          </View>
         </View>
         <ScrollView className="flex-1" contentContainerClassName="gap-2.5 pb-4">
           {ordered.map((p) => (
@@ -99,7 +120,14 @@ export function PeopleLock() {
       <View className="rounded-full border-[3px] border-saffron p-1">
         <Avatar name={person.name} size="lg" tone="hero" />
       </View>
-      <Text className="text-base font-semibold text-foreground">{person.name}</Text>
+      <Text className="text-[20px] font-bold tracking-tight text-foreground font-display" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+        {person.name}
+      </Text>
+      {!!millName && (
+        <Text className="-mt-1 text-[14px] text-muted-foreground" numberOfLines={1}>
+          {millName}
+        </Text>
+      )}
     </View>
   );
 
@@ -115,9 +143,13 @@ export function PeopleLock() {
               <TextInput
                 value={code}
                 onChangeText={(v) => {
-                  setCode(v.toUpperCase());
+                  // typed as it was written down: ABCD-2345 (the dash goes in by itself)
+                  const c = v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+                  setCode(c.length > 4 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
                   setError(null);
                 }}
+                maxLength={9}
+                autoFocus
                 autoCapitalize="characters"
                 autoCorrect={false}
                 placeholder="ABCD-2345"
@@ -184,7 +216,7 @@ export function PeopleLock() {
       {head}
       <PinPad
         title={t('enterPin')}
-        error={error}
+        error={waitLeft > 0 ? t('pinWait', { n: waitLeft }) : error}
         resetKey={who}
         onComplete={async (pin) => {
           const waitMs = lock.blockedUntil - Date.now();

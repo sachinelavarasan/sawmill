@@ -40,6 +40,7 @@ import {
   WIDGETS,
   type WidgetInfo,
 } from './preference.types';
+import { setSplashTheme } from '../../../modules/splash-theme';
 
 interface PreferencesValue {
   /** the phone's record is read, and the signed-in user's too (when there is one) */
@@ -126,6 +127,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     Uniwind.setTheme(theme);
   }, [theme]);
+  // the native launch splash (before JS starts) uses the same theme next time
+  useEffect(() => {
+    if (ready) setSplashTheme(theme);
+  }, [ready, theme]);
 
   // ── save ──
   useEffect(() => {

@@ -32,7 +32,7 @@ import { cn, Icon, type IconName, ModTile, type Mod, Plate } from '../ui';
 function StepDots({ step, total }: { step: number; total: number }) {
   const t = useT();
   return (
-    <View className="flex-row items-center gap-1.5" accessible accessibilityLabel={t('stepOfThree', { n: step })}>
+    <View className="flex-row items-center gap-1.5" accessible accessibilityLabel={t('stepOfN', { n: step, total })}>
       {Array.from({ length: total }, (_, i) => i + 1).map((n) => (
         <View key={n} className={cn('h-2 rounded-full', n === step ? 'w-6 bg-primary' : n < step ? 'w-2 bg-primary' : 'w-2 bg-input')} />
       ))}
@@ -423,6 +423,9 @@ export function BoxField({
   phone,
   error,
   required,
+  full,
+  autoFocus,
+  onSubmit,
 }: {
   label: string;
   value: string;
@@ -431,11 +434,17 @@ export function BoxField({
   phone?: boolean;
   error?: string | null;
   required?: boolean;
+  /** true when stacked vertically (not inside a horizontal BoxRow) */
+  full?: boolean;
+  /** the first box of a screen: the keyboard comes up with it */
+  autoFocus?: boolean;
+  /** the keyboard's Next / Done key: move to the next box, or go on */
+  onSubmit?: () => void;
 }) {
   const [input, setInput] = useState<RNTextInput | null>(null);
   const [focused, setFocused] = useState(false);
   return (
-    <View className="flex-1 gap-1">
+    <View className={cn(!full && 'flex-1', 'gap-1')}>
       <Pressable
         onPress={() => input?.focus()}
         className={cn('min-h-[62px] justify-center rounded-2xl border-2 bg-card px-3.5 py-2', error ? 'border-destructive' : focused ? 'border-saffron' : 'border-control-border')}
@@ -453,6 +462,10 @@ export function BoxField({
           placeholder={placeholder}
           placeholderTextColorClassName="accent-muted-foreground"
           keyboardType={phone ? 'phone-pad' : 'default'}
+          autoFocus={autoFocus}
+          returnKeyType={onSubmit ? 'next' : 'done'}
+          onSubmitEditing={onSubmit}
+          submitBehavior={onSubmit ? 'submit' : 'blurAndSubmit'}
           autoCapitalize={phone ? 'none' : 'words'}
           maxLength={phone ? 15 : 100}
           accessibilityLabel={label}

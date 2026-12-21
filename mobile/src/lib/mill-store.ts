@@ -224,6 +224,9 @@ export function openStore(userId: string, userName: string, starterWoods: string
   emit();
 }
 
+/** True when `storeId`'s copy is already open in memory. */
+export const isStoreOpen = (storeId: string) => dbId === storeId && !!db;
+
 export function closeStore() {
   db?.closeSync();
   db = null;
@@ -491,6 +494,15 @@ export function reopenWoodIn(inRef: string) {
   });
 }
 
+/** Only unsynced local entries (never sent to the server) can be safely deleted from the phone. */
+export const canDeleteIn = (r: WoodInRec) => !r.serverId;
+export function deleteWoodIn(inRef: string) {
+  const r = data.ins.find((x) => x.ref === inRef);
+  if (!r) throw new StoreError('This wood entry is not on this phone');
+  if (!canDeleteIn(r)) throw new StoreError('This wood entry is already synced with the server');
+  commit({ ...data, ins: data.ins.filter((x) => x.ref !== inRef) });
+}
+
 export function inTotals(r: WoodInRec) {
   if (!r.logsHere && r.serverTotals) return { logs: r.serverTotals.logs, cft: r.serverTotals.cft };
   const live = liveLogs(r);
@@ -641,6 +653,15 @@ export function changeWoodOut(ref: string, lines: LineRec[]) {
   if (!outEditable(r)) throw new StoreError('This load is with the owner');
   const next: WoodOutRec = stamp({ ...r, lines: lines.filter((x) => x.pieces > 0), linesHere: true, submitWanted: true, dirty: true, error: null, conflict: null, updatedAt: now() }, 'piecesChanged');
   commit({ ...data, outs: data.outs.map((x) => (x.ref === ref ? next : x)) });
+}
+
+/** Only unsynced local entries (never sent to the server) can be safely deleted from the phone. */
+export const canDeleteOut = (r: WoodOutRec) => !r.serverId;
+export function deleteWoodOut(ref: string) {
+  const r = data.outs.find((x) => x.ref === ref);
+  if (!r) throw new StoreError('This load is not on this phone');
+  if (!canDeleteOut(r)) throw new StoreError('This load is already synced with the server');
+  commit({ ...data, outs: data.outs.filter((x) => x.ref !== ref) });
 }
 
 export function outTotals(r: WoodOutRec) {

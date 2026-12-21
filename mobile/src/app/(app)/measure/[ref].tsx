@@ -4,26 +4,16 @@
  * pressed, and sync sends it on later.
  *
  *   Split screen, so the logs are always in sight while typing:
- *     header  back · Wood In, when it came and a small status label under it · Finish
- *     top     logs and total CFT on one line
+ *     header  back · Wood In, when it came and a small status label under it · (⋮ · Finish while measuring)
+ *     top     compact totals bar while measuring, or dark hero card (Logs · Total CFT · Avg / log) once finished
  *     middle  the saved logs, newest first, scrolling on their own; tap Edit or Delete to correct one
- *     bottom  the calculator, fixed (CalcPad compact)
- *
- *   - The calculator (components/calc-pad.tsx, the full calculator layout the workers know): Length
- *     (ft) then Girth (in) on its own keypad (no phone keyboard), the working shown with the typed
- *     numbers (12 × 48 × 48 ÷ 2304 = 12.000 CFT, the same shared formula as the server), "Next →"
- *     until the last box, then "= Save log N".
- *   - After a save both boxes keep the values just saved ("same as last") and the cursor is back on
- *     the first box, Length. A kept value is replaced by the first key typed into its box; Next
- *     keeps it. So only the number that changed is typed. "=" saves once something was typed, or
- *     from the last box (a log the same as the one before). No confirmation between logs.
- *   - "Finish measuring" once the logs are in; "Measure more" opens it again until the finish has
- *     reached the owner (after that, the owner sends it back).
+ *     bottom  the calculator while measuring, or compact Delete + Share + Measure more bar once finished
  */
 import { importLogCft, type TKey } from '@timbertrail/shared';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
+import { useSheet } from '../../../components/bottom-sheet';
 import { CalcPad, type CalcEntry, CalcTape } from '../../../components/calc-pad';
 import { useConfirm } from '../../../components/confirm';
 import { ScreenHeader } from '../../../components/header';
@@ -31,6 +21,7 @@ import { StepScreen, useLeaveFlow, whenText } from '../../../components/lorry-fl
 import { SyncMark } from '../../../components/lorry-flow/sync-ui';
 import { InPill, WhoDidWhat, whoLine } from '../../../components/lorry-flow/wood-state';
 import { Fold } from '../../../components/fold';
+import { ShareFormatSheet } from '../../../components/ShareFormatSheet';
 import { useMillPeople } from '../../../lib/local-profile';
 import { LOCAL_ONLY } from '../../../lib/offline-mode';
 import { Text } from '../../../components/text';
@@ -41,8 +32,10 @@ import { useUnsavedGuard } from '../../../lib/hooks';
 import { useT } from '../../../lib/i18n';
 import {
   addLog,
+  canDeleteIn,
   canReopenIn,
   deleteLog,
+  deleteWoodIn,
   finishWoodIn,
   inEditable,
   inState,
@@ -54,6 +47,7 @@ import {
   useMill,
   woodLabel,
 } from '../../../lib/mill-store';
+import { shareWoodInFile, type WoodShareFormat } from '../../../lib/wood-share';
 
 const LENGTH = 0;
 const GIRTH = 1;
@@ -70,6 +64,7 @@ export default function MeasureLoadScreen() {
   const router = useRouter();
   const confirm = useConfirm();
   const leave = useLeaveFlow();
+  const shareSheet = useSheet();
   const scroll = useRef<ScrollView>(null);
   const mill = useMill();
   const rec = mill.ins.find((r) => r.ref === ref);
@@ -82,6 +77,7 @@ export default function MeasureLoadScreen() {
   const [editing, setEditing] = useState<LogRec | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     if (!fresh) return;
@@ -114,6 +110,7 @@ export default function MeasureLoadScreen() {
 
   const editable = inEditable(rec);
   const totals = inTotals(rec);
+  const avgCft = totals.logs > 0 ? totals.cft / totals.logs : 0;
   const lastLength = logs[0] ? String(logs[0].lengthFt) : '';
   const lastGirth = logs[0] ? String(logs[0].girthIn) : '';
   const lengthShown = kept.length ? lastLength : length;
@@ -129,7 +126,6 @@ export default function MeasureLoadScreen() {
   const nextNo = (logs[0]?.no ?? 0) + 1;
   const currentNo = editing ? editing.no : nextNo;
   const totalAfter = liveCft != null ? totals.cft - (editing?.cft ?? 0) + liveCft : totals.cft;
-  // a new log always starts on the first box
 
   function onChange(key: string, v: string) {
     setError(null);
@@ -141,7 +137,6 @@ export default function MeasureLoadScreen() {
   function resetEntry() {
     setGirth('');
     setLength('');
-    // the boxes show the newest log's values again
     setKept({ length: true, girth: true });
     setActive(null);
     setEditing(null);
@@ -156,7 +151,6 @@ export default function MeasureLoadScreen() {
       } else {
         const made = addLog(rec.ref, g, l);
         setFresh(made.ref);
-        // the new log at the top of the list, in sight
         scroll.current?.scrollTo({ y: 0, animated: true });
       }
       resetEntry();
@@ -190,6 +184,26 @@ export default function MeasureLoadScreen() {
     }
   }
 
+  async function removeEntry() {
+    if (!rec) return;
+    const ok = await confirm({
+      title: woodLabel(rec.woodType) || t('woodIn'),
+      message: t('confirmDelete'),
+      confirmText: t('delete'),
+      cancelText: t('cancel'),
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      release();
+      deleteWoodIn(rec.ref);
+      toast(t('delete'), 'success');
+      leave();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   async function finish() {
     if (!rec) return;
     const ok = await confirm({
@@ -202,11 +216,23 @@ export default function MeasureLoadScreen() {
     try {
       finishWoodIn(rec.ref);
       toast(t('batchFinished'), 'success', [woodLabel(rec.woodType), t('logsAndCft', { logs: int(totals.logs), cft: num3(totals.cft) })].filter(Boolean).join(' · '));
-      // measuring is the end of Wood In: back to Home (the load is finished, nothing left to ask about)
       release();
       router.dismissTo('/');
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  async function doShare(format: WoodShareFormat) {
+    if (!rec || sharing) return;
+    setSharing(true);
+    if (format === 'pdf') toast(t('generatingPdf'));
+    try {
+      await shareWoodInFile(rec, format);
+    } catch (e) {
+      toast((e as Error).message || t('somethingWrong'), 'error');
+    } finally {
+      setSharing(false);
     }
   }
 
@@ -225,26 +251,106 @@ export default function MeasureLoadScreen() {
   const state = inState(rec);
 
   const canFinish = editable && totals.logs > 0 && !editing;
+  const canShare = rec.logsHere && totals.logs > 0;
+  const canReopen = !editable && canReopenIn(rec);
+  const canDelete = canDeleteIn(rec);
+
+  // Compact header: one small ⋮ overflow button (opens Share / Print / Delete sheet) beside a slimmer Finish pill.
+  const moreButton =
+    editable && (canShare || canDelete) ? (
+      <Pressable
+        onPress={shareSheet.open}
+        disabled={sharing}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel={t('more')}
+        className="h-10 w-10 items-center justify-center rounded-full active:bg-secondary"
+      >
+        <Icon name={sharing ? 'loader' : 'more-vertical'} size={20} colorClassName="accent-foreground" />
+      </Pressable>
+    ) : null;
 
   const finishButton = canFinish ? (
     <Pressable
       onPress={() => void finish()}
       accessibilityRole="button"
       accessibilityLabel={t('finishMeasuring')}
-      className="min-h-[48px] flex-row items-center gap-1.5 rounded-full border-2 border-success bg-success-soft px-4 active:opacity-85"
+      className="min-h-[40px] flex-row items-center gap-1.5 rounded-full border-2 border-success bg-success-soft px-3.5 active:opacity-85"
     >
-      <Icon name="check-circle" size={18} colorClassName="accent-success" />
-      <Text className="shrink text-[16px] font-bold text-success" numberOfLines={1}>
+      <Icon name="check-circle" size={16} colorClassName="accent-success" />
+      <Text className="shrink text-[15px] font-bold text-success" numberOfLines={1}>
         {t('finishShort')}
       </Text>
     </Pressable>
   ) : null;
 
+  const headerAction =
+    finishButton || moreButton ? (
+      <View className="flex-row items-center gap-1">
+        {finishButton}
+        {moreButton}
+      </View>
+    ) : null;
+
+  // Once finished (read-only view), compact bottom bar: subtle trash icon + Share + Measure more.
+  const footer =
+    !editable && (canDelete || canShare || canReopen) ? (
+      <View className="flex-row items-center gap-2.5">
+        {canDelete && (
+          <Pressable
+            onPress={() => void removeEntry()}
+            disabled={sharing}
+            accessibilityRole="button"
+            accessibilityLabel={t('delete')}
+            className="h-11 w-11 items-center justify-center rounded-xl bg-destructive-soft active:opacity-80"
+          >
+            <Icon name="trash-2" size={18} colorClassName="accent-destructive" />
+          </Pressable>
+        )}
+        {canShare && (
+          <Button
+            size="md"
+            kind={canReopen ? 'secondary' : 'primary'}
+            icon="share-2"
+            title={t('share')}
+            busy={sharing}
+            disabled={sharing}
+            onPress={shareSheet.open}
+            className="flex-1"
+          />
+        )}
+        {canReopen && (
+          <Button
+            size="md"
+            icon="edit-3"
+            title={t('measureMore')}
+            disabled={sharing}
+            onPress={() => {
+              try {
+                reopenWoodIn(rec.ref);
+              } catch (e) {
+                setError((e as Error).message);
+              }
+            }}
+            className="flex-1"
+          />
+        )}
+      </View>
+    ) : null;
+
+  const shareOptions = canShare
+    ? [
+        { label: t('sharePdf'), subtitle: 'PDF', icon: 'file-text' as const, onPress: () => void doShare('pdf') },
+        { label: t('shareCsv'), subtitle: '.csv', icon: 'file-spreadsheet' as const, onPress: () => void doShare('csv') },
+        { label: t('print'), icon: 'printer' as const, onPress: () => void doShare('print') },
+      ]
+    : [];
+
   return (
     <StepScreen
       step={1}
       inlineHead
-      action={finishButton}
+      action={headerAction}
       status={
         <>
           <InPill rec={rec} />
@@ -255,38 +361,30 @@ export default function MeasureLoadScreen() {
       sub={[t('arrivedAt', { when: whenText(rec.arrivalAt, t) }), shared ? whoLine(rec, t) : ''].filter(Boolean).join(' · ')}
       onBack={leave}
       scroll={false}
-      footer={null}
+      footer={footer}
+      footerPanel={!!footer}
     >
-      {/* top: the totals on one line */}
-      <View className="mb-2 flex-row items-baseline gap-3 rounded-2xl bg-saffron-soft px-3.5 py-2">
-        <Fig value={int(totals.logs)} label={t('logsSaved')} />
-        <Fig value={num3(totals.cft)} label="CFT" />
-      </View>
+      {/* top: compact totals bar while measuring, unified dark hero card once finished */}
+      {editable ? (
+        <View className="mb-2 flex-row items-baseline gap-3 rounded-2xl bg-saffron-soft px-3.5 py-2">
+          <Fig value={int(totals.logs)} label={t('logsSaved')} />
+          <Fig value={num3(totals.cft)} label="CFT" />
+        </View>
+      ) : (
+        <View className="mb-3 flex-row gap-3 rounded-3xl bg-hero px-4 py-3.5">
+          <HeroFig label={t('logsSaved')} value={int(totals.logs)} />
+          <HeroFig label={t('totalCft')} value={num3(totals.cft)} />
+          <HeroFig label={t('avgPerLog')} value={num3(avgCft)} />
+        </View>
+      )}
 
       {/* middle: the saved logs, scrolling on their own */}
       <ScrollView ref={scroll} className="flex-1" contentContainerClassName="gap-3 pb-3" keyboardShouldPersistTaps="handled">
         {state === 'sentBack' && !!rec.rejectionReason && <Reason>{rec.rejectionReason}</Reason>}
         {!editable && (
-          <View className="gap-2">
-            <Notice tone="good" icon="check-circle">
-              {t('batchIsDone')}
-            </Notice>
-            {canReopenIn(rec) && (
-              <Button
-                size="md"
-                kind="secondary"
-                icon="edit-3"
-                title={t('measureMore')}
-                onPress={() => {
-                  try {
-                    reopenWoodIn(rec.ref);
-                  } catch (e) {
-                    setError((e as Error).message);
-                  }
-                }}
-              />
-            )}
-          </View>
+          <Notice tone="good" icon="check-circle">
+            {t('batchIsDone')}
+          </Notice>
         )}
         {error && <ErrorBox message={error} />}
         {!rec.logsHere ? (
@@ -296,7 +394,6 @@ export default function MeasureLoadScreen() {
         ) : (
           <CalcTape hideTotal tapToEdit title={t('measurementHistory')} entries={entries} total={totals.cft} empty={t('noLogsYet')} selectedKey={editing?.ref ?? null} />
         )}
-        {/* who entered it, and every change after (a shared phone) */}
         {(shared || !!rec.changes?.length) && (
           <Fold title={t('whoDidWhat')}>
             <WhoDidWhat rec={rec} />
@@ -331,11 +428,20 @@ export default function MeasureLoadScreen() {
           />
         </View>
       )}
+
+      <ShareFormatSheet
+        ref={shareSheet.ref}
+        title={editable ? woodLabel(rec.woodType) || t('woodIn') : t('share')}
+        subtitle={[woodLabel(rec.woodType) || (editable ? undefined : t('woodIn')), t('logsAndCft', { logs: int(totals.logs), cft: num3(totals.cft) })].filter(Boolean).join(' · ')}
+        onClose={shareSheet.close}
+        options={shareOptions}
+        dangerAction={editable && canDelete ? { label: t('delete'), onPress: () => void removeEntry() } : undefined}
+      />
     </StepScreen>
   );
 }
 
-/** A figure on the totals line: big number, small word. */
+/** A figure on the compact totals line while measuring. */
 function Fig({ value, label }: { value: string; label: string }) {
   return (
     <View className="shrink flex-row items-baseline gap-1">
@@ -344,6 +450,20 @@ function Fig({ value, label }: { value: string; label: string }) {
       </Text>
       <Text className="text-[13px] font-semibold text-saffron-strong" numberOfLines={1}>
         {label}
+      </Text>
+    </View>
+  );
+}
+
+/** A figure on the dark hero summary card once finished (matches Wood Out). */
+function HeroFig({ label, value }: { label: string; value: string }) {
+  return (
+    <View className="flex-1">
+      <Text className="text-[12px] font-medium text-hero-muted" numberOfLines={1}>
+        {label}
+      </Text>
+      <Text className="text-[22px] font-bold leading-[28px] tabular-nums text-hero-foreground font-display" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}>
+        {value}
       </Text>
     </View>
   );

@@ -1,8 +1,9 @@
 import { Stack } from 'expo-router';
 import { useEffect } from 'react';
-import { AppState } from 'react-native';
+import { AppState, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { MillSync, useOpenMill } from '../../components/lorry-flow/sync-ui';
+import { useReportMillReady } from '../../components/SplashOverlay';
 import { toast } from '../../components/toast';
 import { LORRY_FLOW_ONLY } from '../../lib/lorry-mode';
 import { useT } from '../../lib/i18n';
@@ -15,9 +16,11 @@ import { useSession } from '../../lib/session';
  * In the simple app (lib/lorry-mode.ts) the phone's copy and its background sync live here.
  */
 export default function AppLayout() {
-  const [contentBg] = useCSSVariable(['--color-card']).map(String);
-  // the simple app works on the phone's own copy (lib/mill-store.ts): open it before any screen reads it
-  useOpenMill();
+  const [contentBg] = useCSSVariable(['--color-background']).map(String);
+  // open the phone's copy after first paint so the splash animation runs smoothly
+  const millReady = useOpenMill();
+  useReportMillReady(millReady);
+  if (!millReady) return <View className="flex-1 bg-background" />;
   return (
     <>
       {LORRY_FLOW_ONLY ? <MillSync /> : <PendingLogsSync />}

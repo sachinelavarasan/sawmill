@@ -10,7 +10,8 @@ import { View } from 'react-native';
 import { BigButton, BoxField, GroupLabel, StepScreen, useLeaveFlow } from '../../../components/lorry-flow/parts';
 import { PinPad } from '../../../components/PinPad';
 import { toast } from '../../../components/toast';
-import { EmptyState, Segmented } from '../../../components/ui';
+import { Text } from '../../../components/text';
+import { EmptyState, Icon, Segmented } from '../../../components/ui';
 import { useAppLock } from '../../../lib/app-lock';
 import { useLang, useT } from '../../../lib/i18n';
 import { isAdmin, people, type PersonRole, useMillPeople } from '../../../lib/local-profile';
@@ -48,7 +49,7 @@ export default function PersonPinScreen() {
         onBack={leave}
         footer={<BigButton title={t('next')} disabled={name.trim().length < 2} onPress={() => (setError(null), setStep('pin'))} />}
       >
-        <BoxField label={t('personName')} value={name} onChange={setName} placeholder={t('yourNamePh')} required />
+        <BoxField label={t('personName')} value={name} onChange={setName} placeholder={t('yourNamePh')} required full autoFocus />
         <GroupLabel>{t('role')}</GroupLabel>
         <Segmented
           value={role}
@@ -58,6 +59,11 @@ export default function PersonPinScreen() {
             { value: 'admin', label: t('admin') },
           ]}
         />
+        {/* what the choice means, in one line */}
+        <View className="mt-3 flex-row items-start gap-2.5 rounded-2xl bg-secondary p-3.5">
+          <Icon name={role === 'admin' ? 'shield' : 'user-check'} size={18} colorClassName="accent-saffron-strong" />
+          <Text className="flex-1 text-[14px] leading-5 text-foreground">{role === 'admin' ? t('roleAdminHint') : t('roleWorkerHint')}</Text>
+        </View>
       </StepScreen>
     );
 
@@ -69,8 +75,9 @@ export default function PersonPinScreen() {
       sub={existing ? t('resetPinSub') : t('handPhoneSub', { name: who })}
       onBack={() => (step === 'again' ? setStep('pin') : id ? leave() : setStep('details'))}
       footer={null}
+      scroll={false}
     >
-      <View className="flex-1 justify-center">
+      <View className="flex-1 justify-center pb-6">
         <PinPad
           title={step === 'pin' ? t('setPin') : t('confirmPin')}
           error={error}

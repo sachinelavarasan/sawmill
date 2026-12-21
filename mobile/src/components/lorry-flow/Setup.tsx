@@ -25,7 +25,7 @@ import { Appear } from '../motion';
 import { PinPad } from '../PinPad';
 import { Text } from '../text';
 import { toast } from '../toast';
-import { type IconName, type Mod, ModTile, Notice, Segmented } from '../ui';
+import { Icon, type IconName, LangPills, type Mod, ModTile, Notice, Segmented } from '../ui';
 import { BigButton, BoxField, GroupLabel, StepScreen } from './parts';
 
 export function OfflineSetup() {
@@ -50,8 +50,8 @@ export function OfflineSetup() {
           <Notice icon="shield" tone="info">
             {t('adminSetupNote')}
           </Notice>
-          <BoxField label={t('yourName')} value={name} onChange={setName} placeholder={t('yourNamePh')} required />
-          <BoxField label={t('millName')} value={mill} onChange={setMill} placeholder={t('millNamePh')} required />
+          <BoxField label={t('yourName')} value={name} onChange={setName} placeholder={t('yourNamePh')} required full autoFocus />
+          <BoxField label={t('millName')} value={mill} onChange={setMill} placeholder={t('millNamePh')} required full onSubmit={ok ? () => setStep(2) : undefined} />
         </View>
         <GroupLabel>{t('language')}</GroupLabel>
         <Segmented
@@ -91,9 +91,25 @@ export function OfflineSetup() {
           />
         }
       >
-        <View className="items-center gap-3 rounded-3xl border-2 border-dashed border-saffron bg-card px-4 py-6">
-          <Text className="text-[13px] font-semibold uppercase tracking-[0.6px] text-muted-foreground">{t('recoveryCode')}</Text>
-          <Text className="text-[34px] font-bold tracking-[4px] text-foreground font-display" selectable accessibilityLabel={code.split('').join(' ')}>
+        <View className="items-center gap-4 rounded-3xl border-2 border-dashed border-saffron bg-card px-4 py-6">
+          <View className="flex-row items-center gap-2">
+            <Icon name="shield" size={16} colorClassName="accent-saffron-strong" />
+            <Text className="text-[13px] font-semibold uppercase tracking-[0.6px] text-muted-foreground">{t('recoveryCode')}</Text>
+          </View>
+          {/* one box per character, in two groups of four: easy to copy onto paper without mixing places */}
+          <View className="flex-row items-center gap-2" accessible accessibilityLabel={code.split('').join(' ')}>
+            {code.split('-').map((part, g) => (
+              <View key={g} className="flex-row items-center gap-1">
+                {g > 0 && <Text className="px-0.5 text-[22px] font-bold text-muted-foreground">–</Text>}
+                {part.split('').map((ch, i) => (
+                  <View key={i} className="h-[44px] w-[30px] items-center justify-center rounded-lg bg-secondary">
+                    <Text className="text-[24px] font-bold text-foreground font-display">{ch}</Text>
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+          <Text className="text-[12px] text-muted-foreground" selectable>
             {code}
           </Text>
         </View>
@@ -106,30 +122,40 @@ export function OfflineSetup() {
     );
 
   return (
-    <StepScreen step={step} total={4} title={step === 2 ? t('setPin') : t('confirmPin')} sub={t('pinAsked')} onBack={() => (setError(null), setStep(step === 3 ? 2 : 1))} footer={null}>
-      <PinPad
-        title={step === 2 ? t('setPin') : t('confirmPin')}
-        error={error}
-        resetKey={step}
-        onComplete={async (pin) => {
-          if (step === 2) {
-            setFirst(pin);
+    <StepScreen
+      step={step}
+      total={4}
+      title={step === 2 ? t('setPin') : t('confirmPin')}
+      sub={t('pinAsked')}
+      onBack={() => (setError(null), setStep(step === 3 ? 2 : 1))}
+      footer={null}
+      scroll={false}
+    >
+      {/* the pad in the middle of the space left; the heading above already says what to type */}
+      <View className="flex-1 justify-center pb-6">
+        <PinPad
+          error={error}
+          resetKey={step}
+          onComplete={async (pin) => {
+            if (step === 2) {
+              setFirst(pin);
+              setError(null);
+              setStep(3);
+              return;
+            }
+            if (pin !== first) {
+              setFirst('');
+              setError(t('pinMismatch'));
+              setStep(2);
+              return;
+            }
+            // the PIN is right: show the recovery code to write down (saved with it on the next step)
+            setCode(makeRecoveryCode());
             setError(null);
-            setStep(3);
-            return;
-          }
-          if (pin !== first) {
-            setFirst('');
-            setError(t('pinMismatch'));
-            setStep(2);
-            return;
-          }
-          // the PIN is right: show the recovery code to write down (saved with it on the next step)
-          setCode(makeRecoveryCode());
-          setError(null);
-          setStep(4);
-        }}
-      />
+            setStep(4);
+          }}
+        />
+      </View>
     </StepScreen>
   );
 }
@@ -146,7 +172,10 @@ function Welcome({ onStart }: { onStart: () => void }) {
   return (
     <View className="flex-1 justify-between bg-background px-5" style={{ paddingTop: insets.top + 28, paddingBottom: insets.bottom + 16 }}>
       <View className="gap-6">
-        <BrandMark size="sm" onDark={false} />
+        <View className="flex-row items-center justify-between gap-3">
+          <BrandMark size="sm" onDark={false} />
+          <LangPills />
+        </View>
         <View className="gap-2">
           <Text className="text-[30px] font-bold leading-[36px] tracking-tight text-foreground font-display" accessibilityRole="header">
             {t('onboardTitle')}
@@ -171,7 +200,10 @@ function Welcome({ onStart }: { onStart: () => void }) {
           <Text className="flex-1 text-[15px] font-semibold text-foreground">{t('worksOffline')}</Text>
         </View>
       </View>
-      <BigButton title={t('getStarted')} onPress={onStart} />
+      <View className="gap-2.5">
+        <Text className="text-center text-[13px] text-muted-foreground">{t('setupStepsHint')}</Text>
+        <BigButton title={t('getStarted')} onPress={onStart} />
+      </View>
     </View>
   );
 }

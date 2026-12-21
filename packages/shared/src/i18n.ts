@@ -817,7 +817,13 @@ const en = {
   leaveTitle: 'Leave without saving?',
   keepEditing: 'Keep editing',
   logoutConfirm: 'Log out of TimberTrail on this phone?',
+  share: 'Share',
   shareExcel: 'Share Excel file',
+  shareCsv: 'Excel (CSV)',
+  sharePdf: 'Share PDF',
+  print: 'Print',
+  avgPerLog: 'Avg / log',
+  generatingPdf: 'Preparing PDF…',
   stepOf: 'Step {n} of {total}',
   optional: 'Optional',
   required: 'Required',
@@ -1459,6 +1465,10 @@ const en = {
   whoDidWhat: 'Who did what',
   whoIsUsing: 'Who is using the phone?',
   you: 'You',
+  stepOfN: 'Step {n} of {total}',
+  roleWorkerHint: 'Records Wood In and Wood Out. Can change any record.',
+  roleAdminHint: 'Everything a worker does, and also adds people and resets their PINs.',
+  setupStepsHint: 'Takes about a minute: your name, a PIN, and a recovery code.',
 };
 
 export type Dict = typeof en;
@@ -2279,7 +2289,13 @@ const ta: Dict = {
   leaveTitle: 'சேமிக்காமல் வெளியேறவா?',
   keepEditing: 'திருத்தலைத் தொடர்',
   logoutConfirm: 'இந்தத் தொலைபேசியில் TimberTrail-இலிருந்து வெளியேறவா?',
+  share: 'பகிர்',
   shareExcel: 'Excel கோப்பைப் பகிர்',
+  shareCsv: 'Excel (CSV)',
+  sharePdf: 'PDF பகிர்',
+  print: 'அச்சிடு',
+  avgPerLog: 'சராசரி / மரம்',
+  generatingPdf: 'PDF தயாராகிறது…',
   stepOf: 'படி {n} / {total}',
   optional: 'விருப்பத்தேர்வு',
   required: 'தேவை',
@@ -2920,6 +2936,10 @@ const ta: Dict = {
   whoDidWhat: 'யார் என்ன செய்தார்',
   whoIsUsing: 'யார் போனைப் பயன்படுத்துகிறார்?',
   you: 'நீங்கள்',
+  stepOfN: 'படி {n} / {total}',
+  roleWorkerHint: 'வரும் மரம், போகும் மரம் பதிவு செய்வார். எந்தப் பதிவையும் மாற்றலாம்.',
+  roleAdminHint: 'பணியாளர் செய்யும் அனைத்தும், மேலும் நபர்களைச் சேர்க்கலாம், PIN-ஐ மாற்றலாம்.',
+  setupStepsHint: 'சுமார் ஒரு நிமிடம்: உங்கள் பெயர், ஒரு PIN, ஒரு மீட்புக் குறியீடு.',
 };
 
 export type Lang = 'en' | 'ta';

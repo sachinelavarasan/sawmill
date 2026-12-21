@@ -1,4 +1,4 @@
-/** The TimberTrail mark: the timber icon and the two-tone wordmark. */
+/** The TimberTrail mark: the existing app icon and the two-tone wordmark. */
 import { Image, View } from 'react-native';
 import { WORDMARK } from '../lib/brand';
 import { Text } from './text';

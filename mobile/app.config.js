@@ -2,8 +2,10 @@
  * Expo config for TimberTrail.
  *
  * The API address comes from EXPO_PUBLIC_API_URL (.env locally, eas.json for builds).
- * Splash: the logo on cream #F8F4EE / dark walnut #17110D, held until fonts and the saved login
- * are ready (src/app/_layout.tsx), then faded out.
+ * Splash: expo-splash-screen (original TimberTrail icon, 96dp) → seamless handoff into
+ * src/components/SplashOverlay.tsx, which draws the same icon at the same size on its first frame.
+ * Its background follows the app's Light/Dark setting: cream #F8F4EE, walnut #17110D (`dark`);
+ * modules/splash-theme tells Android which one the person picked.
  *
  * Over-the-air updates (EAS Update): on once EAS_PROJECT_ID is set. Each build listens on its
  * eas.json channel (preview → staging, production → production) and only takes updates made for
@@ -54,9 +56,12 @@ module.exports = {
     },
     android: {
       icon: './assets/icon.png',
+      // Full-bleed launcher icon: the original artwork sits inside Android's 66dp safe circle and the
+      // icon's own dark gradient runs to the edges, so circle, squircle and square launchers all show
+      // the whole icon with no crop and no second border. Made from brand/icon-dark/android-icon-512.png.
       adaptiveIcon: {
-        foregroundImage: './assets/images/android-icon.png',
-        backgroundColor: '#0F1B2E',
+        foregroundImage: './assets/images/adaptive-icon.png',
+        backgroundColor: '#0B3445',
       },
       package: 'com.timbertrail.app',
       softwareKeyboardLayoutMode: 'resize',
@@ -64,26 +69,30 @@ module.exports = {
     },
     plugins: [
       withIncreasedMetaspace,
-      'expo-router',
-      'expo-secure-store',
-      'expo-font',
-      'expo-sharing',
-      // the phone's own copy of the day's work (src/lib/mill-store.ts), saved without signal
-      'expo-sqlite',
-      ['expo-local-authentication', { faceIDPermission: false }],
       [
         'expo-splash-screen',
         {
-          image: './assets/images/splash-logo.png',
-          imageWidth: 200,
+          // brand/icon-dark/android-icon-512.png with its outside corners made transparent
+          image: './assets/images/splash-icon.png',
+          // keep equal to ICON_SIZE in src/components/SplashOverlay.tsx
+          imageWidth: 96,
           resizeMode: 'contain',
           backgroundColor: '#F8F4EE',
           dark: {
-            image: './assets/images/splash-logo-dark.png',
+            image: './assets/images/splash-icon.png',
             backgroundColor: '#17110D',
           },
         },
       ],
+      require('./plugins/with-splash-theme'),
+      'expo-router',
+      'expo-secure-store',
+      // splash wordmark font, embedded so it is there from the first frame
+      ['expo-font', { fonts: ['./assets/fonts/Manrope_700Bold.ttf', './assets/fonts/Manrope_600SemiBold.ttf'] }],
+      'expo-sharing',
+      // the phone's own copy of the day's work (src/lib/mill-store.ts), saved without signal
+      'expo-sqlite',
+      ['expo-local-authentication', { faceIDPermission: false }],
       [
         'expo-notifications',
         {

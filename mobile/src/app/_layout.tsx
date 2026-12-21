@@ -1,18 +1,18 @@
-import '../lib/dev-trace'; // temporary: traces "state update before mount" warnings
 import '../global.css';
 
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import { DialogProvider, useConfirm } from '../components/confirm';
-import { LockScreen } from '../components/LockScreen';
+import { useOpenMill } from '../components/lorry-flow/sync-ui';
+import { SplashOverlay, splashBackground, StartupReadyContext } from '../components/SplashOverlay';
 import { FONT_FILES } from '../components/text';
 import { ToastHost } from '../components/toast';
 import { AppLockProvider } from '../lib/app-lock';
@@ -23,72 +23,109 @@ import { queryClient } from '../lib/query';
 import { SessionProvider, useSession } from '../lib/session';
 import { PreferencesProvider, usePreferences } from '../services/preferences';
 
-// keep the splash up until the saved login has been checked
-SplashScreen.preventAutoHideAsync().catch(() => undefined);
-SplashScreen.setOptions({ duration: 200, fade: true });
-// show notifications that arrive while the app is open
-configureNotifications();
+// Defer heavy lock-screen tree (PeopleLock, PinPad, BrandMark) out of initial bundle evaluation
+const LockScreen = lazy(() => import('../components/LockScreen').then((m) => ({ default: m.LockScreen })));
 
 /**
- * Session first, then the preferences that belong to it (services/preferences: theme, language,
- * date format, landing screen …), then everything that reads them.
+ * Session, preferences, local mill DB preload and fonts all load in parallel while SplashOverlay
+ * animates (it takes over from the native expo-splash-screen on its first frame).
+ * `appReady` (app can show its first screen) and the overlay's own animation are separate
+ * conditions; the overlay leaves only when both are done. Nothing here waits for the network.
  */
 export default function RootLayout() {
+  const dark = useColorScheme() === 'dark';
+  const [appReady, setAppReady] = useState(false);
+  const [millReady, setMillReady] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
+  const [splashBg] = useState(splashBackground);
+
+  const handleAppReady = useCallback(() => setAppReady(true), []);
+  const handleMillReady = useCallback(() => setMillReady(true), []);
+  const handleSplashFinish = useCallback(() => setSplashDone(true), []);
+  const startupCtx = useMemo(() => ({ reportMillReady: handleMillReady }), [handleMillReady]);
+
+  // Configure foreground notifications after mount so it doesn't block frame 1
+  useEffect(() => {
+    configureNotifications();
+  }, []);
+
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: !splashDone ? splashBg : dark ? '#17110D' : '#F8F4EE' }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <SessionProvider>
             <PreferencesProvider>
-              {/* sheets first: confirmations are sheets too (components/confirm.tsx) */}
-              <BottomSheetModalProvider>
-                <DialogProvider>
-                  <AppLockProvider>
-                    <NotificationProvider>
-                      <Routes />
-                    </NotificationProvider>
-                    <LockScreen />
-                    <UpdatePrompt />
-                  </AppLockProvider>
-                  <ToastHost />
-                </DialogProvider>
-              </BottomSheetModalProvider>
+              <StartupReadyContext.Provider value={startupCtx}>
+                {/* Pre-open local SQLite DB in parallel with fonts & prefs during splash animation */}
+                <MillDbPreloader onReady={handleMillReady} />
+                {/* sheets first: confirmations are sheets too (components/confirm.tsx) */}
+                <BottomSheetModalProvider>
+                  <DialogProvider>
+                    <AppLockProvider>
+                      <NotificationProvider>
+                        <Routes millReady={millReady} onReady={handleAppReady} />
+                      </NotificationProvider>
+                      <Suspense fallback={null}>
+                        <LockScreen />
+                      </Suspense>
+                      <UpdatePrompt />
+                    </AppLockProvider>
+                    <ToastHost />
+                  </DialogProvider>
+                </BottomSheetModalProvider>
+              </StartupReadyContext.Provider>
             </PreferencesProvider>
           </SessionProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
+      {/* Outside SafeAreaProvider so frame 0 matches native splash identically */}
+      {!splashDone && <SplashOverlay ready={appReady} onFinish={handleSplashFinish} />}
     </GestureHandlerRootView>
   );
 }
 
+/** Opens the signed-in user's local SQLite mill DB during the splash animation (in parallel with fonts & prefs). */
+function MillDbPreloader({ onReady }: { onReady: () => void }) {
+  const ready = useOpenMill();
+  useEffect(() => {
+    if (ready) onReady();
+  }, [ready, onReady]);
+  return null;
+}
+
 /**
- * Logged out: only the login screen exists. Logged in: the app — once that user's preferences are
- * loaded, so the first screen already has their theme, language and landing screen. Until then
- * the login screen stays up (a sign-in) or the splash does (a restored session).
+ * Logged out: only the login screen exists. Logged in: the app — once preferences AND the
+ * local mill database are ready, so the first screen never flashes blank or hits an unopened DB.
  */
-function Routes() {
+function Routes({ millReady, onReady }: { millReady: boolean; onReady: () => void }) {
   const { user, booting } = useSession();
   const { ready: prefsReady } = usePreferences();
   // Inter ships with the app; if a file ever fails to load, carry on with the system font
   const [fontsLoaded, fontError] = useFonts(FONT_FILES);
-  const ready = !booting && (fontsLoaded || !!fontError) && prefsReady;
-  /** once anything is on screen, later waits (a sign-in) keep it there instead of blanking */
+  const coreReady = !booting && (fontsLoaded || !!fontError) && prefsReady;
+  const inApp = !!user && prefsReady;
   const [started, setStarted] = useState(false);
 
   useEffect(() => {
-    if (!ready || started) return;
-    setStarted(true);
-    SplashScreen.hideAsync().catch(() => undefined);
-  }, [ready, started]);
+    if (coreReady && !started) setStarted(true);
+  }, [coreReady, started]);
 
-  const [contentBg] = useCSSVariable(['--color-card']).map(String);
-  if (!ready && !started) return null;
-  const inApp = !!user && prefsReady;
+  // Signal appReady only after core init AND (for signed-in sessions) the local mill DB are ready
+  useEffect(() => {
+    if (!started) return;
+    if (inApp && !millReady) return;
+    onReady();
+  }, [started, inApp, millReady, onReady]);
+
+  const [cssBg] = useCSSVariable(['--color-background']).map(String);
+  const dark = useColorScheme() === 'dark';
+  const contentBg = cssBg && cssBg !== 'undefined' ? cssBg : dark ? '#17110D' : '#F8F4EE';
+  if (!coreReady && !started) return null;
   return (
     <>
       {/* the starting style; each screen then sets its own on focus (components/header.tsx useStatusBar) */}
       <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: contentBg } }}>
+      <Stack screenOptions={{ headerShown: false, animation: 'none', contentStyle: { backgroundColor: contentBg } }}>
         <Stack.Protected guard={inApp}>
           <Stack.Screen name="(app)" />
         </Stack.Protected>

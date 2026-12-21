@@ -7,10 +7,10 @@
  *   SyncLine      the small line on Home: "✓ Saved on this phone", "↻ 3 waiting to sync", …
  *   SyncMark      the same, for one record (lists and record pages)
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { useT } from '../../lib/i18n';
-import { conflictCount, openStore, pendingCount, syncMark, useMill, type WoodInRec, type WoodOutRec } from '../../lib/mill-store';
+import { conflictCount, isStoreOpen, openStore, pendingCount, syncMark, useMill, type WoodInRec, type WoodOutRec } from '../../lib/mill-store';
 import { LOCAL_USER_ID } from '../../lib/local-profile';
 import { LOCAL_ONLY } from '../../lib/offline-mode';
 import { invalidateOperations } from '../../lib/query';
@@ -22,13 +22,43 @@ import { cn, Icon, type IconName } from '../ui';
 /** A few common woods so the first Wood In on a phone with no server is taps, not typing. */
 
 /**
- * Open the mill's copy as the signed-in person. Offline, everyone on the phone shares one copy
- * (the first person's id names it, as before people), so switching person only changes who acts.
- * Safe to call on every render.
+ * Open the mill's copy as the signed-in person after the first frame paints so synchronous
+ * SQLite open/read never blocks the splash animation. Returns `true` once ready.
  */
-export function useOpenMill() {
+export function useOpenMill(): boolean {
   const user = useSession().user;
-  if (user) openStore(user.id, user.name, [], LOCAL_ONLY ? LOCAL_USER_ID : user.id);
+  const storeId = user ? (LOCAL_ONLY ? LOCAL_USER_ID : user.id) : '';
+  const [ready, setReady] = useState(() => !user || isStoreOpen(storeId));
+
+  useEffect(() => {
+    if (!user) {
+      setReady(true);
+      return;
+    }
+    if (isStoreOpen(storeId)) {
+      openStore(user.id, user.name, [], storeId);
+      setReady(true);
+      return;
+    }
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    setReady(false);
+    // yield one frame so the splash animation paints before SQLite's synchronous open/read
+    const raf = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        if (!alive) return;
+        openStore(user.id, user.name, [], storeId);
+        setReady(true);
+      }, 0);
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(raf);
+      if (timer) clearTimeout(timer);
+    };
+  }, [user, storeId]);
+
+  return ready;
 }
 
 const FAST_MS = 20_000;

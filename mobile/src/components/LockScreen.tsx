@@ -15,7 +15,7 @@ import { BrandMark } from './Brand';
 import { PeopleLock } from './lorry-flow/PeopleLock';
 import { PinPad } from './PinPad';
 import { Text } from './text';
-import { Avatar, Button } from './ui';
+import { Avatar, Button, LangPills } from './ui';
 
 export function LockScreen() {
   const lock = useAppLock();
@@ -49,7 +49,10 @@ export function LockScreen() {
   if (!show || !user) return null;
 
   return (
-    <View style={[StyleSheet.absoluteFill, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 16 }]} className="z-50 items-center justify-between bg-background px-6">
+    <View style={[StyleSheet.absoluteFill, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]} className="z-50 items-center justify-between bg-background px-6">
+      <View className="w-full flex-row justify-end">
+        <LangPills />
+      </View>
       {/* offline, a shared phone: who are you, then your PIN */}
       {lock.locked && LOCAL_ONLY && <PeopleLock />}
       {lock.locked && !LOCAL_ONLY && (

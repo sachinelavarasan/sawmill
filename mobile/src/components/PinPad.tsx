@@ -1,9 +1,12 @@
 /**
  * PIN entry for the app lock: four dots and a big keypad (no phone keyboard). Calls `onComplete`
  * as soon as the fourth digit is pressed. The bottom-left key is optional (fingerprint).
+ * A try that ends with an error shakes the dots (and buzzes), so a wrong PIN is felt, not only read.
  */
-import { useEffect, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { PIN_LENGTH } from '../lib/app-lock';
 import { useT } from '../lib/i18n';
 import { Tap } from './motion';
@@ -20,7 +23,8 @@ export function PinPad({
   onDark,
   resetKey,
 }: {
-  title: string;
+  /** over the dots; leave out when the screen's own heading already says it */
+  title?: string;
   error?: string | null;
   /** may be async; the dots clear when it settles */
   onComplete: (pin: string) => unknown;
@@ -33,8 +37,21 @@ export function PinPad({
   const t = useT();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
+  // counts finished tries: when one settles with an error showing, the dots shake
+  const [tries, setTries] = useState(0);
+  const shake = useSharedValue(0);
+  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
+  const seenTries = useRef(0);
 
   useEffect(() => setPin(''), [resetKey]);
+  useEffect(() => {
+    if (tries === seenTries.current) return;
+    seenTries.current = tries;
+    if (!error) return;
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined);
+    const d = { duration: 55 };
+    shake.value = withSequence(withTiming(-10, d), withTiming(10, d), withTiming(-7, d), withTiming(7, d), withTiming(0, d));
+  }, [tries, error, shake]);
 
   async function press(d: string) {
     if (busy || pin.length >= PIN_LENGTH) return;
@@ -47,6 +64,7 @@ export function PinPad({
     } finally {
       setPin('');
       setBusy(false);
+      setTries((n) => n + 1);
     }
   }
 
@@ -55,12 +73,19 @@ export function PinPad({
 
   return (
     <View className="w-full max-w-[340px] items-center gap-6 self-center">
-      <Text className={cn('text-center text-lg font-semibold', fg)}>{title}</Text>
-      <View className="flex-row gap-4" accessibilityLabel={`${pin.length} / ${PIN_LENGTH}`}>
+      {!!title && <Text className={cn('text-center text-lg font-semibold', fg)}>{title}</Text>}
+      <Animated.View style={shakeStyle} className="flex-row gap-5" accessibilityLabel={`${pin.length} / ${PIN_LENGTH}`}>
         {Array.from({ length: PIN_LENGTH }, (_, i) => (
-          <View key={i} className={cn('h-4 w-4 rounded-full border-2', onDark ? 'border-hero-foreground' : 'border-foreground', i < pin.length && (onDark ? 'bg-hero-foreground' : 'bg-foreground'))} />
+          <View
+            key={i}
+            className={cn(
+              'h-[18px] w-[18px] rounded-full border-2',
+              error && !pin.length ? 'border-destructive' : onDark ? 'border-hero-foreground' : 'border-foreground',
+              i < pin.length && (onDark ? 'bg-hero-foreground' : 'border-saffron bg-saffron'),
+            )}
+          />
         ))}
-      </View>
+      </Animated.View>
       <Text className={cn('min-h-5 text-center text-sm font-medium', error ? 'text-destructive' : 'text-transparent')} accessibilityLiveRegion="polite">
         {error ?? ' '}
       </Text>

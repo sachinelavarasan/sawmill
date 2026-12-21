@@ -13,14 +13,12 @@
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCSSVariable } from 'uniwind';
 import { useStatusBar } from '../header';
 import { Appear, Tap } from '../motion';
 import { ProfileSheet } from '../ProfileSheet';
 import { useSheet } from '../sheet';
-import { TreeRings } from '../glow';
 import { Text } from '../text';
-import { Avatar, Icon, type IconName, MOD, type Mod, ModTile } from '../ui';
+import { Avatar, Icon, type IconName, type Mod, ModTile } from '../ui';
 import { dateOnly, int, isoDay, todayIso } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { inState, useMill } from '../../lib/mill-store';
@@ -114,7 +112,6 @@ export function LorryHome() {
  * line of what it is, and where today stands — a count pill ("3 to measure") or a quiet line ("2 today").
  */
 function ActionCard({ mod, icon, title, sub, status, badge, onPress }: { mod: Mod; icon: IconName; title: string; sub: string; status?: string; badge?: string; onPress: () => void }) {
-  const [ring] = useCSSVariable([MOD[mod].ring]).map(String);
   return (
     <Tap
       scale={0.98}
@@ -124,7 +121,6 @@ function ActionCard({ mod, icon, title, sub, status, badge, onPress }: { mod: Mo
       accessibilityLabel={[title, status, badge, sub].filter(Boolean).join('. ')}
       className="min-h-[112px] flex-row items-center gap-4 overflow-hidden rounded-[26px] border border-control-border bg-card px-4 py-4 shadow-sm shadow-black/5"
     >
-      <TreeRings color={ring} placement="right" size={240} opacity={0.12} />
       <ModTile mod={mod} icon={icon} size="lg" />
       <View className="min-w-0 flex-1 gap-1">
         <Text className="text-[22px] font-bold leading-[28px] tracking-tight text-foreground font-display" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
