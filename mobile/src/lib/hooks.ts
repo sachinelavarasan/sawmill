@@ -1,7 +1,7 @@
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useNavigation } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useConfirm } from '../components/confirm';
+import { useConfirm, useLeaveChoice } from '../components/confirm';
 import { useT } from './i18n';
 
 /**
@@ -61,19 +61,34 @@ export function useLocked() {
  * Ask before leaving a form with unsaved changes (back button, swipe, header back).
  * Call the returned `release()` right before navigating away after a successful save.
  */
-export function useUnsavedGuard(dirty: boolean) {
+export function useUnsavedGuard(dirty: boolean, onSave?: () => boolean, message?: string) {
   const t = useT();
   const navigation = useNavigation();
   const confirm = useConfirm();
+  const leaveChoice = useLeaveChoice();
   const released = useRef(false);
+  // the latest save, so the guard always saves what is on screen now
+  const save = useRef(onSave);
+  save.current = onSave;
   usePreventRemove(dirty, ({ data }) => {
     if (released.current) {
       navigation.dispatch(data.action);
       return;
     }
+    // with a save: Save & go back · Leave without saving · Keep editing
+    if (save.current) {
+      void leaveChoice({ title: t('leaveTitle'), message: message ?? t('unsavedChanges') }).then((choice) => {
+        if (choice === 'discard') navigation.dispatch(data.action);
+        else if (choice === 'save' && save.current?.()) {
+          released.current = true;
+          navigation.dispatch(data.action);
+        }
+      });
+      return;
+    }
     void confirm({
       title: t('leaveTitle'),
-      message: t('unsavedChanges'),
+      message: message ?? t('unsavedChanges'),
       confirmText: t('discardChanges'),
       cancelText: t('keepEditing'),
       destructive: true,

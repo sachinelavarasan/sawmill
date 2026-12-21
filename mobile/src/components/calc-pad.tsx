@@ -15,7 +15,7 @@
  */
 import { type ReactNode, useRef } from 'react';
 import { Pressable, View } from 'react-native';
-import Svg, { Ellipse, Line, Rect } from 'react-native-svg';
+import Svg, { Defs, Ellipse, Line, LinearGradient, Path, Polygon, Rect, Stop } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
 import { num3 } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -80,6 +80,8 @@ const NUM_KEY = 'bg-card shadow-sm shadow-black/5';
 /** ⌫, C, Clear all, Next: soft peach with copper text, so they never read as numbers. */
 const FN_KEY = 'bg-saffron-soft';
 const KEY_H = 'h-[58px]';
+/** compact: shorter keys, so the saved entries above stay in sight */
+const KEY_H_COMPACT = 'h-[42px]';
 
 function Key({
   label,
@@ -87,12 +89,15 @@ function Key({
   className,
   a11y,
   disabled,
+  small,
 }: {
   label: ReactNode;
   onPress: () => void;
   className: string;
   a11y: string;
   disabled?: boolean;
+  /** compact calculator: a smaller digit */
+  small?: boolean;
 }) {
   return (
     <Tap
@@ -105,7 +110,7 @@ function Key({
       accessibilityState={{ disabled: !!disabled }}
       className={cn('flex-1 items-center justify-center rounded-2xl active:opacity-75', className, disabled && 'opacity-35')}
     >
-      {typeof label === 'string' ? <Text className="text-[26px] font-semibold tabular-nums text-foreground">{label}</Text> : label}
+      {typeof label === 'string' ? <Text className={cn('font-semibold tabular-nums text-foreground', small ? 'text-[22px]' : 'text-[26px]')}>{label}</Text> : label}
     </Tap>
   );
 }
@@ -130,6 +135,8 @@ export function CalcPad({
   extra,
   variant = 'calc',
   hint,
+  compact,
+  shape,
 }: {
   /**
    * calc — the full calculator (working, "=", Next, Clear all): load-out lines and sawn sizes.
@@ -137,6 +144,17 @@ export function CalcPad({
    *        3 × 4 keypad (1–9, ".", 0, ⌫) and a full-width "✓ Save log N" button.
    */
   variant?: 'calc' | 'log';
+  /**
+   * calc variant, pinned under a list: smaller boxes, the result beside the working, shorter keys —
+   * about 30% less height, so the saved entries stay on screen.
+   */
+  compact?: boolean;
+  /**
+   * compact: a small drawing beside the working of what is being measured — a log (length line,
+   * girth ring) or a plank (thickness, width, length edges) — the part being typed in copper.
+   * The field keys say which part: length / girth; t / w / l / pcs.
+   */
+  shape?: 'log' | 'plank';
   /** log variant: what to do, shown beside the title until the entry has a CFT */
   hint?: string;
   /** what is being entered, e.g. "Log # 12" */
@@ -163,7 +181,7 @@ export function CalcPad({
   /** the box to type into after a save (the one that usually changes next) */
   afterSave?: number;
   /** a saved entry loaded into the keys to be corrected */
-  editing?: { label: string; onCancel: () => void } | null;
+  editing?: { label: string; onCancel: () => void; onDelete?: () => void } | null;
   /** shown in the display under the numbers (e.g. which load the pieces come from) */
   extra?: ReactNode;
 }) {
@@ -205,6 +223,8 @@ export function CalcPad({
     const empty = fields.findIndex((f) => !f.value);
     choose(empty >= 0 ? empty : active);
   };
+
+  const keyH = compact ? KEY_H_COMPACT : KEY_H;
 
   if (variant === 'log') {
     const lengthOn = active === 0;
@@ -327,31 +347,44 @@ export function CalcPad({
   const fnText = (s: string, size = 'text-[22px]') => <Text className={cn(size, 'font-semibold text-saffron-strong')}>{s}</Text>;
 
   return (
-    <View className="gap-3">
+    <View className={compact ? 'gap-2' : 'gap-3'}>
       {/* the display */}
-      <View className="gap-3 rounded-3xl bg-card p-4 shadow-sm shadow-black/5" accessibilityLiveRegion="polite">
+      <View className={cn('rounded-3xl bg-card shadow-sm shadow-black/5', compact ? 'gap-1.5 p-2.5' : 'gap-3 p-4')} accessibilityLiveRegion="polite">
         {editing && (
           <View className="-mx-1 flex-row items-center justify-between gap-2 rounded-xl bg-saffron-soft py-1.5 pl-3 pr-1">
             <View className="flex-1 flex-row items-center gap-2">
               <Icon name="edit-2" size={15} colorClassName="accent-saffron-strong" />
-              <Text className="flex-1 text-[14px] font-semibold text-foreground" numberOfLines={1}>
+              <Text className="flex-1 text-[14px] font-semibold text-foreground" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
                 {editing.label}
               </Text>
             </View>
+            {!!editing.onDelete && (
+              <Pressable onPress={editing.onDelete} accessibilityRole="button" hitSlop={6} className="flex-row items-center gap-1 rounded-lg px-2.5 py-1.5 active:bg-destructive-soft">
+                <Icon name="trash-2" size={15} colorClassName="accent-destructive" />
+                <Text className="text-[14px] font-semibold text-destructive">{t('delete')}</Text>
+              </Pressable>
+            )}
             <Pressable onPress={editing.onCancel} accessibilityRole="button" hitSlop={6} className="flex-row items-center gap-1 rounded-lg px-2.5 py-1.5 active:bg-card">
               <Icon name="x" size={15} colorClassName="accent-foreground" />
               <Text className="text-[14px] font-semibold text-foreground">{t('cancel')}</Text>
             </Pressable>
           </View>
         )}
-        <View className="flex-row items-center justify-between gap-3">
-          <Text className="text-[20px] font-bold tracking-tight text-foreground font-display">{editing ? '' : title}</Text>
-          <View className="shrink rounded-full bg-saffron-soft px-3 py-1">
-            <Text className="text-right text-[13px] tabular-nums text-saffron-strong" numberOfLines={1}>
-              {totalLabel}: <Text className="font-bold">{num3(total)}</Text> CFT
+        {!(compact && editing) && (
+          <View className="flex-row items-center justify-between gap-3">
+            <Text className={cn('shrink font-bold tracking-tight text-foreground font-display', compact ? 'text-[17px]' : 'text-[20px]')} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+              {editing ? '' : title}
             </Text>
+            {/* the running total: not in compact (the screen shows its totals on the line at the top) */}
+            {!compact && (
+              <View className="shrink rounded-full bg-saffron-soft px-3 py-1">
+                <Text className="text-right text-[13px] tabular-nums text-saffron-strong" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                  {totalLabel}: <Text className="font-bold">{num3(total)}</Text> CFT
+                </Text>
+              </View>
+            )}
           </View>
-        </View>
+        )}
 
         {/* the numbers being typed: tap one to type into it */}
         <View className="flex-row flex-wrap gap-2">
@@ -364,10 +397,14 @@ export function CalcPad({
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
                 accessibilityLabel={`${f.label} ${f.value || '0'}`}
-                className={cn('min-h-[84px] grow basis-[45%] justify-between rounded-2xl border-2 px-3.5 py-2.5', on ? 'border-saffron bg-saffron-soft/40' : 'border-border bg-card')}
+                className={cn(
+                  'grow basis-[45%] justify-between rounded-2xl border-2',
+                  compact ? 'min-h-[56px] px-2.5 py-1' : 'min-h-[84px] px-3.5 py-2.5',
+                  on ? 'border-saffron bg-saffron-soft/40' : 'border-border bg-card',
+                )}
               >
                 <View className="flex-row items-center justify-between gap-1">
-                  <Text className="shrink text-[13px] font-medium text-muted-foreground" numberOfLines={1}>
+                  <Text className={cn('shrink font-medium text-muted-foreground', compact ? 'text-[12px]' : 'text-[13px]')} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                     {f.label}
                   </Text>
                   {!!f.note && (
@@ -376,9 +413,16 @@ export function CalcPad({
                     </Text>
                   )}
                 </View>
-                <View className="flex-row items-baseline gap-1">
-                  <Text className={cn('text-[30px] font-bold leading-9 tabular-nums font-display', f.value ? 'text-foreground' : 'text-muted-foreground/50')}>{f.value || '0'}</Text>
-                  {on && <View className="h-6 w-0.5 self-center bg-saffron" />}
+                <View className="min-w-0 flex-row items-baseline gap-1">
+                  <Text
+                    className={cn('shrink font-bold tabular-nums font-display', compact ? 'text-[24px] leading-7' : 'text-[30px] leading-9', f.value ? 'text-foreground' : 'text-muted-foreground/50')}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.5}
+                  >
+                    {f.value || '0'}
+                  </Text>
+                  {on && <View className={cn('w-0.5 self-center bg-saffron', compact ? 'h-5' : 'h-6')} />}
                   {/* the unit, unless the label already says it ("Girth (in)") */}
                   {!!f.unit && !f.label.includes(`(${f.unit})`) && <Text className="text-sm font-medium text-muted-foreground">{f.unit}</Text>}
                 </View>
@@ -389,9 +433,23 @@ export function CalcPad({
 
         {extra}
 
-        <View className="gap-1 border-t border-border pt-3">
-          <Text className="text-[13px] tabular-nums text-muted-foreground">{formula}</Text>
-          <Text className="self-end text-[38px] font-bold leading-[44px] tabular-nums text-foreground font-display" accessibilityLabel={`${result != null ? num3(result) : '0.000'} CFT`}>
+        <View className={cn('border-t border-border', compact ? 'flex-row items-center justify-between gap-2 pt-1.5' : 'gap-1 pt-3')}>
+          {compact && !!shape && <CalcShape shape={shape} part={field.key} />}
+          <Text
+            className={cn('tabular-nums text-muted-foreground', compact ? 'flex-1 text-[12px]' : 'text-[13px]')}
+            numberOfLines={compact ? 2 : undefined}
+            adjustsFontSizeToFit={compact}
+            minimumFontScale={0.75}
+          >
+            {formula}
+          </Text>
+          <Text
+            className={cn('shrink font-bold tabular-nums text-foreground font-display', compact ? 'text-[26px] leading-8' : 'self-end text-[38px] leading-[44px]')}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.6}
+            accessibilityLabel={`${result != null ? num3(result) : '0.000'} CFT`}
+          >
             {result != null ? `= ${num3(result)}` : '0.000'}
             <Text className="text-base font-medium text-muted-foreground"> CFT</Text>
           </Text>
@@ -404,31 +462,31 @@ export function CalcPad({
       </View>
 
       {/* the keypad: three number columns, and a function column whose "=" is two keys tall */}
-      <View className="flex-row gap-2">
-        <View className="flex-[3] gap-2">
+      <View className={cn('flex-row', compact ? 'gap-1.5' : 'gap-2')}>
+        <View className={cn('flex-[3]', compact ? 'gap-1.5' : 'gap-2')}>
           {[
             ['7', '8', '9'],
             ['4', '5', '6'],
             ['1', '2', '3'],
           ].map((row) => (
-            <View key={row[0]} className={cn('flex-row gap-2', KEY_H)}>
+            <View key={row[0]} className={cn('flex-row', compact ? 'gap-1.5' : 'gap-2', keyH)}>
               {row.map((k) => (
-                <Key key={k} label={k} a11y={k} onPress={() => press(k)} className={NUM_KEY} />
+                <Key key={k} small={compact} label={k} a11y={k} onPress={() => press(k)} className={NUM_KEY} />
               ))}
             </View>
           ))}
-          <View className={cn('flex-row gap-2', KEY_H)}>
-            <Key label="0" a11y="0" onPress={() => press('0')} className={NUM_KEY} />
-            <Key label="." a11y="." onPress={() => press('.')} className={NUM_KEY} disabled={!!field.integer} />
-            <Key label={fnText(t('calcClearAll'), 'text-[14px] text-center')} a11y={t('calcClearAll')} onPress={clearAll} className={FN_KEY} />
+          <View className={cn('flex-row', compact ? 'gap-1.5' : 'gap-2', keyH)}>
+            <Key small={compact} label="0" a11y="0" onPress={() => press('0')} className={NUM_KEY} />
+            <Key small={compact} label="." a11y="." onPress={() => press('.')} className={NUM_KEY} disabled={!!field.integer} />
+            <Key label={fnText(t('calcClearAll'), compact ? 'text-[12px] text-center' : 'text-[14px] text-center')} a11y={t('calcClearAll')} onPress={clearAll} className={FN_KEY} />
           </View>
         </View>
-        <View className="flex-1 gap-2">
-          <View className={KEY_H}>
-            <Key label={<Icon name="delete" size={26} colorClassName="accent-saffron-strong" />} a11y={t('delete')} onPress={() => press('back')} className={FN_KEY} />
+        <View className={cn('flex-1', compact ? 'gap-1.5' : 'gap-2')}>
+          <View className={keyH}>
+            <Key label={<Icon name="delete" size={compact ? 22 : 26} colorClassName="accent-saffron-strong" />} a11y={t('delete')} onPress={() => press('back')} className={FN_KEY} />
           </View>
-          <View className={KEY_H}>
-            <Key label={fnText('C')} a11y={t('clear')} onPress={() => press('clear')} className={FN_KEY} />
+          <View className={keyH}>
+            <Key label={fnText('C', compact ? 'text-[19px]' : 'text-[22px]')} a11y={t('clear')} onPress={() => press('clear')} className={FN_KEY} />
           </View>
           <View className="flex-1">
             <Key
@@ -439,13 +497,22 @@ export function CalcPad({
               label={
                 last ? (
                   <View className="items-center">
-                    <Text className={cn('text-[34px] font-bold leading-9', ready ? 'text-saffron-foreground' : 'text-saffron-strong/70')}>=</Text>
-                    <Text className={cn('text-[13px] font-semibold', ready ? 'text-saffron-foreground' : 'text-saffron-strong/70')}>{t('calcEquals')}</Text>
+                    <Text className={cn('font-bold', compact ? 'text-[28px] leading-8' : 'text-[34px] leading-9', ready ? 'text-saffron-foreground' : 'text-saffron-strong/70')}>=</Text>
+                    <Text
+                      className={cn('font-semibold', compact ? 'text-[12px]' : 'text-[13px]', ready ? 'text-saffron-foreground' : 'text-saffron-strong/70')}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.7}
+                    >
+                      {t('calcEquals')}
+                    </Text>
                   </View>
                 ) : (
                   <View className="items-center gap-0.5">
-                    <Text className="text-[16px] font-semibold text-saffron-strong">{t('next')}</Text>
-                    <Icon name="arrow-right" size={20} colorClassName="accent-saffron-strong" />
+                    <Text className={cn('font-semibold text-saffron-strong', compact ? 'text-[14px]' : 'text-[16px]')} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                      {t('next')}
+                    </Text>
+                    <Icon name="arrow-right" size={compact ? 18 : 20} colorClassName="accent-saffron-strong" />
                   </View>
                 )
               }
@@ -458,12 +525,38 @@ export function CalcPad({
 }
 
 /** Everything saved so far, newest on top, with Edit and Delete on each row and the total underneath. */
-export function CalcTape({ title, entries, total, empty, selectedKey }: { title: string; entries: CalcEntry[]; total: number; empty?: string; selectedKey?: string | null }) {
+export function CalcTape({
+  title,
+  entries,
+  total,
+  empty,
+  selectedKey,
+  hideTotal,
+  tapToEdit,
+}: {
+  title: string;
+  entries: CalcEntry[];
+  total: number;
+  empty?: string;
+  selectedKey?: string | null;
+  /** no Total row under the list (the screen shows the total elsewhere) */
+  hideTotal?: boolean;
+  /**
+   * no Edit / Delete buttons on the rows (more room for the numbers): a row is tapped to load it
+   * into the calculator, where Delete sits in the "editing" bar
+   */
+  tapToEdit?: boolean;
+}) {
   const t = useT();
   return (
     <View className="overflow-hidden rounded-3xl bg-card shadow-sm shadow-black/5">
       <View className="flex-row items-center justify-between gap-2 border-b border-border px-4 py-3">
-        <Text className="text-[15px] font-semibold text-foreground">{title}</Text>
+        <View className="min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-2">
+          <Text className={cn('font-semibold text-foreground', tapToEdit ? 'text-[16px]' : 'text-[15px]')} numberOfLines={1}>
+            {title}
+          </Text>
+          {tapToEdit && entries.some((e) => e.onEdit) && <Text className="text-[12px] text-muted-foreground">{t('tapRowToChange')}</Text>}
+        </View>
         <View className="min-w-7 items-center rounded-full bg-secondary px-2">
           <Text className="text-xs font-bold leading-6 tabular-nums text-foreground">{entries.length}</Text>
         </View>
@@ -478,14 +571,17 @@ export function CalcTape({ title, entries, total, empty, selectedKey }: { title:
             disabled={!e.onEdit}
             accessibilityHint={e.onEdit ? t('edit') : undefined}
             className={cn(
-              'min-h-[52px] flex-row items-center gap-2 py-1.5 pl-4 pr-1.5 active:bg-secondary',
+              'flex-row items-center gap-2 pl-4 pr-1.5 active:bg-secondary',
+              tapToEdit ? 'min-h-[44px] py-1' : 'min-h-[52px] py-1.5',
               i < entries.length - 1 && 'border-b border-border',
               selectedKey === e.key ? 'bg-saffron-soft' : e.fresh && 'bg-success-soft',
             )}
           >
-            <Text className="w-10 text-[13px] font-semibold tabular-nums text-muted-foreground">{e.no == null ? '—' : `#${e.no}`}</Text>
+            <Text className={cn('font-semibold tabular-nums text-muted-foreground', tapToEdit ? 'w-9 text-[13px]' : 'w-10 text-[13px]')} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+              {e.no == null ? '—' : `#${e.no}`}
+            </Text>
             <View className="flex-1">
-              <Text className={cn('text-[15px] font-medium tabular-nums', e.warn ? 'text-destructive' : 'text-foreground')} numberOfLines={1}>
+              <Text className={cn('font-medium tabular-nums', tapToEdit ? 'text-[16px]' : 'text-[15px]', e.warn ? 'text-destructive' : 'text-foreground')} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                 {e.label}
               </Text>
               {!!e.sub && (
@@ -494,26 +590,38 @@ export function CalcTape({ title, entries, total, empty, selectedKey }: { title:
                 </Text>
               )}
             </View>
-            <Text className={cn('text-[15px] font-bold tabular-nums', e.strike ? 'text-muted-foreground line-through' : 'text-foreground')}>{num3(e.cft)}</Text>
-            {e.onEdit && (
-              <Pressable onPress={e.onEdit} accessibilityRole="button" accessibilityLabel={`${t('edit')} ${e.no == null ? '' : `#${e.no}`}`} className="h-10 w-10 items-center justify-center rounded-lg active:bg-secondary">
+            <Text className={cn('shrink-0 font-bold tabular-nums', tapToEdit ? 'text-[16px]' : 'text-[15px]', e.strike ? 'text-muted-foreground line-through' : 'text-foreground', tapToEdit && 'pr-2.5')}>{num3(e.cft)}</Text>
+            {e.onEdit && !tapToEdit && (
+              <Pressable
+                onPress={e.onEdit}
+                accessibilityRole="button"
+                accessibilityLabel={`${t('edit')} ${e.no == null ? '' : `#${e.no}`}`}
+                className="h-10 w-10 items-center justify-center rounded-lg active:bg-secondary"
+              >
                 <Icon name="edit-2" size={17} colorClassName="accent-muted-foreground" />
               </Pressable>
             )}
-            {e.onDelete && (
-              <Pressable onPress={e.onDelete} accessibilityRole="button" accessibilityLabel={`${t('delete')} ${e.no == null ? '' : `#${e.no}`}`} className="h-10 w-10 items-center justify-center rounded-lg active:bg-destructive-soft">
+            {e.onDelete && !tapToEdit && (
+              <Pressable
+                onPress={e.onDelete}
+                accessibilityRole="button"
+                accessibilityLabel={`${t('delete')} ${e.no == null ? '' : `#${e.no}`}`}
+                className="h-10 w-10 items-center justify-center rounded-lg active:bg-destructive-soft"
+              >
                 <Icon name="trash-2" size={17} colorClassName="accent-destructive" />
               </Pressable>
             )}
           </Pressable>
         ))
       )}
-      <View className="flex-row items-baseline justify-between gap-3 border-t-2 border-border bg-secondary px-4 py-3">
-        <Text className="text-sm font-semibold text-foreground">{t('total')}</Text>
-        <Text className="text-xl font-bold tabular-nums text-foreground font-display">
-          {num3(total)} <Text className="text-xs font-medium text-muted-foreground">CFT</Text>
-        </Text>
-      </View>
+      {!hideTotal && (
+        <View className="flex-row items-baseline justify-between gap-3 border-t-2 border-border bg-secondary px-4 py-3">
+          <Text className="text-sm font-semibold text-foreground">{t('total')}</Text>
+          <Text className="text-xl font-bold tabular-nums text-foreground font-display">
+            {num3(total)} <Text className="text-xs font-medium text-muted-foreground">CFT</Text>
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -532,6 +640,122 @@ function LogDrawing({ length }: { length: boolean }) {
         <Ellipse cx={24} cy={52} rx={14} ry={28} fill={wood} stroke={edge} strokeWidth={2.5} />
         <Ellipse cx={150} cy={52} rx={10} ry={34} fill="none" stroke={length ? edge : accent} strokeWidth={length ? 2.5 : 3.5} strokeDasharray="6 5" />
       </Svg>
+    </View>
+  );
+}
+
+/** Wood colours for the drawings: the same in light and dark (it is wood, not the theme). */
+const WOOD = {
+  barkDark: '#4e3018',
+  bark: '#8a5c33',
+  barkLine: '#3f2612',
+  cut: '#ebcf9d',
+  ring: '#c99a62',
+  pith: '#a8743f',
+  top: '#ecd0a2',
+  top2: '#e2bd86',
+  front: '#d9aa6e',
+  front2: '#c8955a',
+  end: '#c38a52',
+  grain: '#c99d68',
+  grainDark: '#b07f48',
+  endGrain: '#9c6a37',
+  edge: '#8d6a45',
+  stack: '#d9c3a3',
+  /** the part being typed: a strong blue on a white halo — nothing on wood is blue, so it stands out on bark and plank alike */
+  hi: '#1d6fe0',
+  halo: '#ffffff',
+};
+
+/**
+ * The small "what is measured" drawing beside the working (compact calculator), drawn like the real
+ * thing: a log with bark and a cut end showing its rings; a sawn plank with grain on its faces and
+ * end grain, a second piece under it. The part whose box is being typed into is drawn thick in
+ * blue over a white halo (copper on wood was too hard to see).
+ *   log    length: the measuring line along the top · girth: the dashed tape round the middle
+ *   plank  t: the front upright edge · w: the slanted edge at the end · l: the long bottom edge ·
+ *          pcs: the piece under it (how many)
+ */
+function CalcShape({ shape, part }: { shape: 'log' | 'plank'; part: string }) {
+  const [quiet] = useCSSVariable(['--color-input']).map(String);
+  const accent = WOOD.hi;
+  const mark = (k: string, base: string, w = 1.6) => (part === k ? { stroke: WOOD.hi, strokeWidth: 3.2 } : { stroke: base, strokeWidth: w });
+  /** the white halo under the part being typed (drawn first, wider) */
+  const halo = (k: string) => (part === k ? { stroke: WOOD.halo, strokeWidth: 6 } : null);
+  return (
+    <View accessible={false} importantForAccessibility="no-hide-descendants">
+      {shape === 'log' ? (
+        <Svg width={68} height={38} viewBox="0 0 72 40">
+          <Defs>
+            <LinearGradient id="calcBark" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={WOOD.barkDark} />
+              <Stop offset="0.45" stopColor={WOOD.bark} />
+              <Stop offset="1" stopColor={WOOD.barkDark} />
+            </LinearGradient>
+          </Defs>
+          {/* the length: a measuring line with end ticks */}
+          {halo('length') && <Line x1={10} y1={4} x2={68} y2={4} strokeLinecap="round" {...halo('length')!} />}
+          <Line x1={10} y1={4} x2={68} y2={4} strokeLinecap="round" {...mark('length', quiet, 1.8)} />
+          <Line x1={10} y1={1} x2={10} y2={7} {...mark('length', quiet, 1.4)} />
+          <Line x1={68} y1={1} x2={68} y2={7} {...mark('length', quiet, 1.4)} />
+          {/* the log: bark, bark lines, the cut end with its rings */}
+          <Path d="M10 11 H64 Q69 11 69 23 Q69 35 64 35 H10 Z" fill="url(#calcBark)" />
+          <Path
+            d="M18 15 q6 -1 12 0 M36 14.5 q8 -1 14 0.5 M24 20 q7 1 14 0 M44 21 q6 -1 12 0.5 M16 27 q8 1 15 0 M38 28 q7 -1 13 0 M26 32 q6 1 11 0 M50 31.5 q5 -1 11 0"
+            stroke={WOOD.barkLine}
+            strokeWidth={0.8}
+            strokeLinecap="round"
+            fill="none"
+            opacity={0.8}
+          />
+          <Ellipse cx={10} cy={23} rx={7} ry={12} fill={WOOD.cut} stroke={WOOD.barkDark} strokeWidth={1.6} />
+          <Ellipse cx={10} cy={23} rx={4.8} ry={8.4} fill="none" stroke={WOOD.ring} strokeWidth={0.8} />
+          <Ellipse cx={10} cy={23} rx={2.6} ry={4.6} fill="none" stroke={WOOD.ring} strokeWidth={0.8} />
+          <Ellipse cx={10} cy={23} rx={0.9} ry={1.4} fill={WOOD.pith} />
+          {/* the girth: a tape round the middle */}
+          {halo('girth') && <Ellipse cx={42} cy={23} rx={4.5} ry={14.5} fill="none" {...halo('girth')!} />}
+          <Ellipse cx={42} cy={23} rx={4.5} ry={14.5} fill="none" strokeDasharray={part === 'girth' ? undefined : '3 2.5'} {...mark('girth', quiet, 1.8)} />
+        </Svg>
+      ) : (
+        <Svg width={68} height={38} viewBox="0 0 72 40">
+          <Defs>
+            <LinearGradient id="calcTop" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor={WOOD.top} />
+              <Stop offset="1" stopColor={WOOD.top2} />
+            </LinearGradient>
+            <LinearGradient id="calcFront" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={WOOD.front} />
+              <Stop offset="1" stopColor={WOOD.front2} />
+            </LinearGradient>
+          </Defs>
+          {/* a second piece under it: how many */}
+          <Polygon
+            points="4,24 52,24 66,13 66,25 52,36 4,36"
+            fill={part === 'pcs' ? accent : WOOD.stack}
+            opacity={part === 'pcs' ? 0.55 : 0.6}
+            stroke={part === 'pcs' ? accent : quiet}
+            strokeWidth={part === 'pcs' ? 2.2 : 0.8}
+          />
+          {/* top face with grain */}
+          <Polygon points="4,18 52,18 66,7 18,7" fill="url(#calcTop)" />
+          <Path d="M10 15.5 q14 -1.5 28 0 t26 -1 M14 12 q12 1.2 24 0 t24 -0.6 M20 9.3 q10 -0.8 20 0 t20 0.2" stroke={WOOD.grain} strokeWidth={0.7} fill="none" />
+          {/* front face with grain */}
+          <Rect x={4} y={18} width={48} height={12} fill="url(#calcFront)" />
+          <Path d="M6 22 q12 -1 22 0 t22 0.4 M6 26.5 q14 1 26 0 t18 -0.5" stroke={WOOD.grainDark} strokeWidth={0.7} fill="none" />
+          {/* end grain */}
+          <Polygon points="52,18 66,7 66,19 52,30" fill={WOOD.end} />
+          <Path d="M53 27 q5 -6 12 -9 M53 23.5 q4 -4 9 -7 M56 29 q4 -5 9.5 -8" stroke={WOOD.endGrain} strokeWidth={0.7} fill="none" />
+          {/* outline, then the three measured edges */}
+          <Polygon points="4,18 52,18 66,7 66,19 52,30 4,30" fill="none" stroke={WOOD.edge} strokeWidth={0.9} strokeLinejoin="round" />
+          <Line x1={52} y1={18} x2={52} y2={30} stroke={WOOD.edge} strokeWidth={0.9} />
+          {halo('t') && <Line x1={4} y1={18} x2={4} y2={30} strokeLinecap="round" {...halo('t')!} />}
+          <Line x1={4} y1={18} x2={4} y2={30} strokeLinecap="round" {...mark('t', WOOD.edge)} />
+          {halo('w') && <Line x1={52} y1={18} x2={66} y2={7} strokeLinecap="round" {...halo('w')!} />}
+          <Line x1={52} y1={18} x2={66} y2={7} strokeLinecap="round" {...mark('w', WOOD.edge)} />
+          {halo('l') && <Line x1={4} y1={30} x2={52} y2={30} strokeLinecap="round" {...halo('l')!} />}
+          <Line x1={4} y1={30} x2={52} y2={30} strokeLinecap="round" {...mark('l', WOOD.edge)} />
+        </Svg>
+      )}
     </View>
   );
 }

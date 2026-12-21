@@ -1,7 +1,7 @@
 /**
- * The tree-ring motif: thin concentric rings on the walnut hero surface (headline cards, the dark
- * login/lock screens). It replaces the old orange gradient; the name `Glow` is kept so every
- * surface that drew the gradient now draws the rings.
+ * The hero surface (headline cards, the dark login/lock screens): plain walnut. The tree-ring motif
+ * (thin concentric rings in a corner) is switched off across the app — SHOW_RINGS — so every card,
+ * empty state and screen that drew rings is now plain. The name `Glow` is kept for its callers.
  *
  * Drawn with react-native-svg (already in the app), so it needs no extra native module.
  * Colours come from the theme tokens (--color-hero, --color-hero-ring).
@@ -15,6 +15,8 @@ import { useCSSVariable } from 'uniwind';
 
 /** radii of the rings, outermost first (in px; the svg is not scaled) */
 const RINGS = [150, 124, 100, 78, 58, 40, 24];
+/** the decorative rings, everywhere: off (plain surfaces). true brings them back. */
+const SHOW_RINGS = false;
 
 export function Glow({
   variant = 'band',
@@ -31,7 +33,7 @@ export function Glow({
       <Svg width="100%" height="100%">
         <Rect width="100%" height="100%" fill={base} />
       </Svg>
-      <TreeRings color={ring} placement={variant === 'band' ? 'top-right' : 'bottom-right'} />
+      {SHOW_RINGS && <TreeRings color={ring} placement={variant === 'band' ? 'top-right' : 'bottom-right'} />}
     </View>
   );
 }
@@ -41,6 +43,7 @@ export function Glow({
  * `size` is the diameter of the outermost ring.
  */
 export function TreeRings({ color, placement = 'bottom-right', size = 300, opacity = 0.55 }: { color: string; placement?: 'top-right' | 'bottom-right' | 'right'; size?: number; opacity?: number }) {
+  if (!SHOW_RINGS) return null;
   const scale = size / 300;
   const pos =
     placement === 'top-right'

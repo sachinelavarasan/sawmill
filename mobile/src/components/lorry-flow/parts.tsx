@@ -55,6 +55,9 @@ export function StepScreen({
   scroll = true,
   footerPanel,
   dots = true,
+  inlineHead,
+  action,
+  status,
 }: {
   step: number;
   total?: number;
@@ -70,6 +73,15 @@ export function StepScreen({
   footerPanel?: boolean;
   /** false: a page that isn't one of a flow's steps (a record), no dots */
   dots?: boolean;
+  /**
+   * back, title (and the line under it) and `action` on one row at the top, no dots: more room for
+   * the page (the split calculator screens)
+   */
+  inlineHead?: boolean;
+  /** with inlineHead: a button at the right end of the top row (e.g. Save) */
+  action?: ReactNode;
+  /** with inlineHead: a small status label under the title, beside `sub` (secondary: kept small) */
+  status?: ReactNode;
 }) {
   const t = useT();
   const insets = useSafeAreaInsets();
@@ -91,33 +103,57 @@ export function StepScreen({
     </View>
   );
 
+  const backButton = (
+    <Pressable
+      onPress={onBack}
+      accessibilityRole="button"
+      accessibilityLabel={t('back')}
+      hitSlop={6}
+      className="h-11 w-11 items-center justify-center rounded-full bg-card shadow-sm shadow-black/10 active:opacity-80"
+    >
+      <Icon name="chevron-left" size={22} colorClassName="accent-foreground" />
+    </Pressable>
+  );
+
   return (
     // the app's keyboard handling (iOS pads, Android shrinks to the space left), so the fields being
     // typed in and the big button stay above the keyboard
     <KeyboardView className="bg-background">
-      <View className="flex-row items-center px-4 pb-2" style={{ paddingTop: insets.top + 8 }}>
-        <Pressable
-          onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel={t('back')}
-          hitSlop={6}
-          className="h-11 w-11 items-center justify-center rounded-full bg-card shadow-sm shadow-black/10 active:opacity-80"
-        >
-          <Icon name="chevron-left" size={22} colorClassName="accent-foreground" />
-        </Pressable>
-        <View className="flex-1 items-center">
-          {dots && <StepDots step={step} total={total} />}
+      {inlineHead ? (
+        <View className="flex-row items-center gap-3 px-4 pb-2" style={{ paddingTop: insets.top + 8 }}>
+          {backButton}
+          <View className="min-w-0 flex-1">
+            <Text className="text-[22px] font-bold leading-[28px] tracking-tight text-foreground font-display" accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+              {title}
+            </Text>
+            {(!!sub || !!status) && (
+              <View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+                {!!sub && (
+                  <Text className="shrink text-[14px] leading-[19px] text-muted-foreground" numberOfLines={2}>
+                    {sub}
+                  </Text>
+                )}
+                {status}
+              </View>
+            )}
+          </View>
+          {action}
         </View>
-        <View className="w-11" />
-      </View>
+      ) : (
+        <View className="flex-row items-center px-4 pb-2" style={{ paddingTop: insets.top + 8 }}>
+          {backButton}
+          <View className="flex-1 items-center">{dots && <StepDots step={step} total={total} />}</View>
+          <View className="w-11" />
+        </View>
+      )}
       {scroll ? (
         <ScrollView className="flex-1" contentContainerClassName="px-4 pt-2 pb-6" keyboardShouldPersistTaps="handled">
-          {head}
+          {!inlineHead && head}
           {children}
         </ScrollView>
       ) : (
         <View className="flex-1 px-4 pt-2">
-          {head}
+          {!inlineHead && head}
           {children}
         </View>
       )}
@@ -149,7 +185,9 @@ export function BigButton({ title, onPress, disabled, busy, icon = 'arrow-right'
         <ActivityIndicator colorClassName="accent-primary-foreground" />
       ) : (
         <>
-          <Text className="shrink text-center text-[16px] font-semibold text-primary-foreground" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{title}</Text>
+          <Text className="shrink text-center text-[16px] font-semibold text-primary-foreground" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {title}
+          </Text>
           {!!icon && !off && <Icon name={icon} size={19} colorClassName="accent-primary-foreground" />}
         </>
       )}
@@ -174,7 +212,12 @@ export function GroupLabel({ children }: { children: string }) {
 // ───────── lorry number ─────────
 
 /** "tn45ab1234" / "TN 45  ab 1234" → upper-cased, single spaces. */
-export const cleanPlate = (s: string) => s.toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/\s+/g, ' ').trimStart();
+export const cleanPlate = (s: string) =>
+  s
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trimStart();
 
 /**
  * The lorry number on a yellow plate, typed in place (dashed cream while empty), and beside it a
@@ -220,7 +263,20 @@ export function whenText(iso: string, t: ReturnType<typeof useT>) {
 }
 
 /** "🕐 Arrived today, 8:40 AM · Change": tap to pick another date and time. `value` null = now. */
-export function TimeChip({ label, value, onChange, title }: { label: string; value: string | null; onChange: (iso: string | null) => void; title: string }) {
+export function TimeChip({
+  label,
+  value,
+  onChange,
+  title,
+  centered,
+}: {
+  label: string;
+  value: string | null;
+  onChange: (iso: string | null) => void;
+  title: string;
+  /** centred, no space above: over the button it belongs to (Wood In's Start) */
+  centered?: boolean;
+}) {
   const t = useT();
   const sheet = useSheet();
   const start = value ? new Date(value) : new Date();
@@ -243,17 +299,30 @@ export function TimeChip({ label, value, onChange, title }: { label: string; val
   };
   return (
     <>
-      <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`${label}. ${t('change')}`} className="mt-3 max-w-full flex-row flex-wrap items-center gap-x-2 gap-y-0.5 self-start rounded-full bg-secondary px-3.5 py-2.5 active:opacity-80">
-        <Icon name="clock" size={16} colorClassName="accent-saffron-strong" />
-        <Text className="text-[14px] font-medium text-foreground">{label}</Text>
-        <Text className="text-[14px] font-semibold text-saffron-strong">· {t('change')}</Text>
+      <Pressable
+        onPress={open}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}. ${t('change')}`}
+        className={cn('max-w-full flex-row flex-wrap items-center gap-x-2 gap-y-0.5 rounded-full bg-secondary px-3.5 py-2.5 active:opacity-80', centered ? 'self-center' : 'mt-3 self-start')}
+      >
+        <Icon name="clock" size={18} colorClassName="accent-saffron-strong" />
+        <Text className="text-[16px] font-semibold text-foreground">{label}</Text>
+        <Text className="text-[15px] font-semibold text-saffron-strong">· {t('change')}</Text>
       </Pressable>
       <AppBottomSheet
         ref={sheet.ref}
         variant="expanded"
         title={title}
         padded={false}
-        footer={<SheetActions primary={{ title: t('apply'), onPress: commit }} secondary={{ title: t('now'), onPress: () => (onChange(null), sheet.close()) }} />}
+        footer={
+          <SheetActions
+            primary={{ title: t('apply'), onPress: commit }}
+            secondary={{
+              title: t('now'),
+              onPress: () => (onChange(null), sheet.close()),
+            }}
+          />
+        }
       >
         <View className="gap-5">
           <CalendarPicker value={day} onChange={setDay} max={todayIso()} />
@@ -279,6 +348,7 @@ export function ChoiceGrid({
   addLabel,
   emptyHint,
   wide,
+  big,
 }: {
   options: string[];
   value: string;
@@ -290,6 +360,8 @@ export function ChoiceGrid({
   emptyHint?: string;
   /** two to a row (long names, e.g. categories) */
   wide?: boolean;
+  /** taller buttons and larger words (the one question on a screen, e.g. Wood In) */
+  big?: boolean;
 }) {
   const t = useT();
   if (!options.length)
@@ -303,6 +375,8 @@ export function ChoiceGrid({
       </View>
     ) : null;
   const basis = wide ? 'basis-[46%]' : 'basis-[29%]';
+  const height = big ? 'min-h-[72px] rounded-[20px]' : 'min-h-[50px] rounded-2xl';
+  const words = big ? 'text-[18px]' : 'text-[15px]';
   return (
     <View className="flex-row flex-wrap gap-2">
       {options.map((o) => {
@@ -315,10 +389,10 @@ export function ChoiceGrid({
             onPress={() => onChange(o)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
-            className={cn('min-h-[50px] grow flex-row items-center justify-center gap-1 rounded-2xl border-2 px-2', basis, on ? 'border-primary bg-primary' : 'border-control-border bg-card')}
+            className={cn('grow flex-row items-center justify-center gap-1 border-2 px-2', height, basis, on ? 'border-primary bg-primary' : 'border-control-border bg-card')}
           >
-            {on && <Icon name="check" size={15} strokeWidth={2.75} colorClassName="accent-primary-foreground" />}
-            <Text className={cn('shrink text-center text-[15px] font-semibold', on ? 'text-primary-foreground' : 'text-foreground')} numberOfLines={2}>
+            {on && <Icon name="check" size={big ? 19 : 15} strokeWidth={2.75} colorClassName="accent-primary-foreground" />}
+            <Text className={cn('shrink text-center font-semibold', words, on ? 'text-primary-foreground' : 'text-foreground')} numberOfLines={2}>
               {o}
             </Text>
           </Tap>
@@ -329,9 +403,9 @@ export function ChoiceGrid({
           onPress={onNew}
           accessibilityRole="button"
           accessibilityLabel={addLabel}
-          className={cn('min-h-[50px] grow flex-row items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-input px-2 active:bg-secondary', basis)}
+          className={cn('grow flex-row items-center justify-center gap-1 border-2 border-dashed border-input px-2 active:bg-secondary', height, basis)}
         >
-          <Text className="text-[15px] font-semibold text-saffron-strong">+ {t('newChoice')}</Text>
+          <Text className={cn('font-semibold text-saffron-strong', words)}>+ {t('newChoice')}</Text>
         </Pressable>
       )}
     </View>
@@ -398,7 +472,11 @@ export function BoxRow({ children }: { children: ReactNode }) {
 
 // ───────── check ─────────
 
-export type CheckRow = { label: string; value: string | null; /** missing and needed: copper "Not added" */ needed?: boolean };
+export type CheckRow = {
+  label: string;
+  value: string | null;
+  /** missing and needed: copper "Not added" */ needed?: boolean;
+};
 
 /** "All correct?": the plate (or a dashed "No number") with Edit, then one row per fact. */
 export function CheckCard({ plate, onEdit, rows }: { plate: string; onEdit: () => void; rows: CheckRow[] }) {

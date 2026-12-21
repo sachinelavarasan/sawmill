@@ -98,12 +98,22 @@ const Nested = createContext(false);
  */
 const MAX_FONT_SCALE = 1.3;
 
+/**
+ * Text fits its box, everywhere in the app: text held to a number of lines (`numberOfLines`)
+ * shrinks to fit the space it has, down to this share of its size, instead of being cut off with
+ * "…". Text without a line limit wraps onto more lines. A screen can still pass its own
+ * `adjustsFontSizeToFit` / `minimumFontScale` (or `adjustsFontSizeToFit={false}` to cut off instead).
+ */
+const MIN_FIT_SCALE = 0.7;
+
 export const Text = forwardRef<RNText, TextProps & { className?: string }>(function Text({ className, style, ...rest }, ref) {
   const nested = useContext(Nested);
+  // held to a number of lines: shrink to fit rather than cut off (nested text follows its parent)
+  const fit = !nested && !!rest.numberOfLines && rest.adjustsFontSizeToFit === undefined ? { adjustsFontSizeToFit: true, minimumFontScale: rest.minimumFontScale ?? MIN_FIT_SCALE } : null;
   const f = fontFor(className) ?? (nested ? null : 'Inter_400Regular');
   const lineHeight = f?.startsWith('PlusJakartaSans') && className ? displayLineHeight(className) : undefined;
   const base = f ? (lineHeight ? { ...fontStyle(f), lineHeight } : fontStyle(f)) : null;
-  const el = <RNText ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...rest} className={className} style={base ? [base, style] : style} />;
+  const el = <RNText ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...rest} {...fit} className={className} style={base ? [base, style] : style} />;
   return nested ? el : <Nested.Provider value>{el}</Nested.Provider>;
 });
 

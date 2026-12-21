@@ -1,13 +1,14 @@
 /**
- * Home in lorry-only mode (lib/lorry-mode.ts): a greeting, and the three jobs at the gate as big
- * cards — nothing else to choose from.
+ * Home in the simple wood mill app (lib/lorry-mode.ts): two big cards and nothing competing.
  *
- *   Lorry In      a lorry brought logs           → app/(app)/lorry-in.tsx   (lorry icon)
- *   Measure Logs  time the unloading, measure     → app/(app)/measure-logs.tsx (with how many lorries wait)
- *   Lorry Out     load sawn pieces on a lorry    → app/(app)/lorry-out.tsx  (the same lorry, facing out)
- *   Loads out     (a plain row) the lorries already loaded → app/(app)/load-outs.tsx
+ *   Wood In    raw wood came in, then its logs are measured → app/(app)/wood-in.tsx (green;
+ *              "2 still measuring" when loads are not finished)
+ *   Wood Out   load finished wood                            → app/(app)/wood-out    (blue)
  *
- * The avatar opens the profile sheet: language, light / dark, sign out.
+ * Above them, a small line saying where the phone's work stands ("✓ Saved on this phone",
+ * "↻ 3 waiting to sync"); below, a quiet History row. Everything here is read from the phone's own
+ * copy (lib/mill-store.ts), so Home is the same with or without signal. The avatar opens the
+ * profile sheet: language, light / dark, PIN.
  */
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -19,13 +20,12 @@ import { ProfileSheet } from '../ProfileSheet';
 import { useSheet } from '../sheet';
 import { TreeRings } from '../glow';
 import { Text } from '../text';
-import { Avatar, Icon, type IconName, MOD, type Mod, ModTile, refresher } from '../ui';
-import { dateOnly, todayIso } from '../../lib/format';
+import { Avatar, Icon, type IconName, MOD, type Mod, ModTile } from '../ui';
+import { dateOnly, int, isoDay, todayIso } from '../../lib/format';
 import { useT } from '../../lib/i18n';
-import type { ImportSummary } from '../../lib/imports-api';
-import { useApi } from '../../lib/query';
+import { inState, useMill } from '../../lib/mill-store';
 import { useUser } from '../../lib/session';
-import type { Paged } from '../../lib/types';
+import { SyncLine } from './sync-ui';
 
 function greetingKey() {
   const h = new Date().getHours();
@@ -38,45 +38,70 @@ export function LorryHome() {
   const user = useUser();
   const insets = useSafeAreaInsets();
   const profile = useSheet();
+  const mill = useMill();
   useStatusBar(false);
-  // lorries still being unloaded or measured
-  const open = useApi<Paged<ImportSummary>>('/imports?take=1&skip=0&open=1');
-  const waiting = open.data?.total ?? 0;
+  const today = todayIso();
+  const toMeasure = mill.ins.filter((r) => inState(r) === 'waiting' || inState(r) === 'measuring' || inState(r) === 'sentBack').length;
+  const inToday = mill.ins.filter((r) => isoDay(new Date(r.arrivalAt)) === today).length;
+  const outToday = mill.outs.filter((r) => r.exportDate === today).length;
+  const todayWord = t('today').toLowerCase();
+  const records = mill.ins.length + mill.outs.length;
 
   return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-3 px-4"
-      contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32 }}
-      refreshControl={refresher(open.isRefetching, () => void open.refetch())}
-    >
-      <View className="flex-row items-center gap-3 pb-1">
+    <ScrollView className="flex-1 bg-background" contentContainerClassName="gap-4 px-4" contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: insets.bottom + 32 }}>
+      <View className="flex-row items-center gap-3">
         <View className="flex-1 gap-0.5">
           <Text className="text-[14px] text-muted-foreground">{t(greetingKey())},</Text>
-          <Text className="text-[22px] font-bold leading-7 tracking-tight text-foreground font-display" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} accessibilityRole="header">
+          <Text className="text-[24px] font-bold leading-[30px] tracking-tight text-foreground font-display" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} accessibilityRole="header">
             {user.name}
           </Text>
-          <Text className="text-[13px] text-muted-foreground" numberOfLines={1}>
-            {user.mill.name} · {dateOnly(todayIso())}
+          <Text className="text-[14px] text-muted-foreground" numberOfLines={1}>
+            {user.mill.name} · {dateOnly(today)}
           </Text>
+          {/* sync state: a small label under the header (nothing in the offline app) */}
+          <SyncLine />
         </View>
-        <Pressable onPress={profile.open} accessibilityRole="button" accessibilityLabel={t('profile')} className="h-12 w-12 items-center justify-center rounded-full active:opacity-80">
+        <Pressable onPress={profile.open} accessibilityRole="button" accessibilityLabel={t('profile')} className="h-14 w-14 items-center justify-center rounded-full active:opacity-80">
           <Avatar name={user.name} size="md" tone="saffron" />
         </Pressable>
       </View>
 
       <Appear index={0}>
-        <JobCard mod="in" icon="truck" title={t('lorryIn')} sub={t('lorryInSub')} onPress={() => router.push('/lorry-in')} />
+        <ActionCard
+          mod="in"
+          icon="truck"
+          title={t('woodIn')}
+          sub={t('woodInSub')}
+          badge={toMeasure ? t('stillMeasuringN', { n: toMeasure }) : undefined}
+          status={inToday ? `${inToday} ${todayWord}` : undefined}
+          onPress={() => router.push('/wood-in')}
+        />
       </Appear>
       <Appear index={1}>
-        <JobCard mod="logs" icon="ruler" title={t('simpleMeasure')} sub={t('measureLogsSub')} badge={waiting} onPress={() => router.push('/measure-logs')} />
+        <ActionCard mod="out" icon="truck-out" title={t('woodOut')} sub={t('woodOutSub')} status={outToday ? `${outToday} ${todayWord}` : undefined} onPress={() => router.push('/wood-out')} />
       </Appear>
+
+      {/* looking back: a smaller card under the two jobs — what is in it, at a glance */}
       <Appear index={2}>
-        <JobCard mod="out" icon="truck-out" title={t('lorryOut')} sub={t('lorryOutSub')} onPress={() => router.push('/lorry-out')} />
-      </Appear>
-      {/* the lorries already loaded: where each one stands with the owner */}
-      <Appear index={3}>
-        <ListLink mod="out" icon="list" title={t('exports')} onPress={() => router.push('/load-outs')} />
+        <Pressable
+          onPress={() => router.push('/history')}
+          accessibilityRole="button"
+          accessibilityLabel={`${t('history')}. ${t('historySub', { n: int(records), today: int(inToday + outToday) })}`}
+          className="min-h-[68px] flex-row items-center gap-3 rounded-[22px] border border-control-border bg-card px-4 py-3 shadow-sm shadow-black/5 active:bg-secondary"
+        >
+          <ModTile mod="neutral" icon="list" size="sm" />
+          <View className="min-w-0 flex-1">
+            <Text className="text-[17px] font-bold tracking-tight text-foreground font-display" numberOfLines={1}>
+              {t('history')}
+            </Text>
+            <Text className="text-[13px] tabular-nums text-muted-foreground" numberOfLines={1}>
+              {t('historySub', { n: int(records), today: int(inToday + outToday) })}
+            </Text>
+          </View>
+          <View className="h-9 w-9 items-center justify-center rounded-full bg-secondary">
+            <Icon name="chevron-right" size={18} colorClassName="accent-foreground" />
+          </View>
+        </Pressable>
       </Appear>
 
       <ProfileSheet ref={profile.ref} />
@@ -84,19 +109,11 @@ export function LorryHome() {
   );
 }
 
-/** A plain row under the jobs: a list to look back at (the load outs). */
-function ListLink({ mod, icon, title, onPress }: { mod: Mod; icon: IconName; title: string; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" className="min-h-[60px] flex-row items-center gap-3 rounded-2xl border border-control-border bg-card px-4 py-2.5 active:bg-secondary">
-      <ModTile mod={mod} icon={icon} size="sm" />
-      <Text className="flex-1 text-[16px] font-semibold text-foreground">{title}</Text>
-      <Icon name="chevron-right" size={20} colorClassName="accent-muted-foreground" />
-    </Pressable>
-  );
-}
-
-/** One job: its coloured tile, a big name, one line of what it is, faint tree rings, and an arrow. */
-function JobCard({ mod, icon, title, sub, badge, onPress }: { mod: Mod; icon: IconName; title: string; sub: string; badge?: number; onPress: () => void }) {
+/**
+ * One job, big enough for a thumb in a hurry: its coloured icon tile, the name in large type, one
+ * line of what it is, and where today stands — a count pill ("3 to measure") or a quiet line ("2 today").
+ */
+function ActionCard({ mod, icon, title, sub, status, badge, onPress }: { mod: Mod; icon: IconName; title: string; sub: string; status?: string; badge?: string; onPress: () => void }) {
   const [ring] = useCSSVariable([MOD[mod].ring]).map(String);
   return (
     <Tap
@@ -104,25 +121,36 @@ function JobCard({ mod, icon, title, sub, badge, onPress }: { mod: Mod; icon: Ic
       haptic
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={badge ? `${title}, ${badge}. ${sub}` : `${title}. ${sub}`}
-      className="min-h-[96px] flex-row items-center gap-3.5 overflow-hidden rounded-3xl bg-card px-4 py-4 shadow-sm shadow-black/5"
+      accessibilityLabel={[title, status, badge, sub].filter(Boolean).join('. ')}
+      className="min-h-[112px] flex-row items-center gap-4 overflow-hidden rounded-[26px] border border-control-border bg-card px-4 py-4 shadow-sm shadow-black/5"
     >
-      <TreeRings color={ring} placement="right" size={220} opacity={0.12} />
-      <ModTile mod={mod} icon={icon} size="md" />
-      <View className="min-w-0 flex-1 gap-0.5">
-        <View className="flex-row items-center gap-2">
-          <Text className="shrink text-[19px] font-bold tracking-tight text-foreground font-display" numberOfLines={1}>
-            {title}
+      <TreeRings color={ring} placement="right" size={240} opacity={0.12} />
+      <ModTile mod={mod} icon={icon} size="lg" />
+      <View className="min-w-0 flex-1 gap-1">
+        <Text className="text-[22px] font-bold leading-[28px] tracking-tight text-foreground font-display" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+          {title}
+        </Text>
+        <Text className="text-[14px] leading-5 text-muted-foreground" numberOfLines={2}>
+          {sub}
+        </Text>
+        {/* where today stands: the count is content; "still measuring" a small label */}
+        {!!status && (
+          <Text className="mt-0.5 text-[15px] font-semibold tabular-nums text-foreground" numberOfLines={1}>
+            {status}
           </Text>
-          {!!badge && (
-            <View className="h-6 min-w-6 items-center justify-center rounded-full bg-saffron px-1.5">
-              <Text className="text-[12px] font-bold tabular-nums text-saffron-foreground">{badge}</Text>
-            </View>
-          )}
-        </View>
-        <Text className="text-[14px] leading-5 text-muted-foreground" numberOfLines={2}>{sub}</Text>
+        )}
+        {!!badge && (
+          <View className="mt-0.5 max-w-full shrink flex-row items-center gap-1 self-start rounded-full bg-saffron-soft px-2 py-0.5">
+            <Icon name="ruler" size={12} colorClassName="accent-saffron-strong" />
+            <Text className="shrink text-[12px] font-semibold tabular-nums text-saffron-strong" numberOfLines={1}>
+              {badge}
+            </Text>
+          </View>
+        )}
       </View>
-      <Icon name="chevron-right" size={20} colorClassName="accent-muted-foreground" />
+      <View className="h-11 w-11 items-center justify-center rounded-full bg-primary">
+        <Icon name="arrow-right" size={20} colorClassName="accent-primary-foreground" />
+      </View>
     </Tap>
   );
 }

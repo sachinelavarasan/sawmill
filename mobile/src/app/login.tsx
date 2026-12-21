@@ -20,6 +20,8 @@ import { ApiError } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { useThemeToggle } from '../lib/theme';
+import { OfflineSetup } from '../components/lorry-flow/Setup';
+import { LOCAL_ONLY } from '../lib/offline-mode';
 
 /** The big faint rings in the page's upper right corner. */
 function CornerRings() {
@@ -28,7 +30,12 @@ function CornerRings() {
 }
 
 
+/** A phone that works alone (LOCAL_ONLY) is set up with a name and a PIN; otherwise the server sign-in. */
 export default function LoginScreen() {
+  return LOCAL_ONLY ? <OfflineSetup /> : <ServerLogin />;
+}
+
+function ServerLogin() {
   // null until we know whether this phone has seen the welcome
   const [step, setStep] = useState<'welcome' | 'signin' | null>(null);
   const { dark } = useThemeToggle();

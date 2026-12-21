@@ -68,6 +68,8 @@ module.exports = {
       'expo-secure-store',
       'expo-font',
       'expo-sharing',
+      // the phone's own copy of the day's work (src/lib/mill-store.ts), saved without signal
+      'expo-sqlite',
       ['expo-local-authentication', { faceIDPermission: false }],
       [
         'expo-splash-screen',

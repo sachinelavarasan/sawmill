@@ -12,6 +12,7 @@ import { toast } from '../../components/toast';
 import { Button, MenuGroup, MenuRow, Muted, Notice, Toggle } from '../../components/ui';
 import { biometricAvailable, useAppLock } from '../../lib/app-lock';
 import { useT } from '../../lib/i18n';
+import { LOCAL_ONLY } from '../../lib/offline-mode';
 
 type Step = 'verify' | 'choose' | 'confirm' | 'manage';
 
@@ -98,7 +99,8 @@ export default function AppLockScreen() {
             <Notice icon="info" tone="info">
               {t('appLockNote')}
             </Notice>
-            <Button
+            {/* offline: the PIN is the only thing guarding the phone's records, so it stays on */}
+            {!LOCAL_ONLY && <Button
               kind="danger"
               size="md"
               icon="x"
@@ -108,7 +110,7 @@ export default function AppLockScreen() {
                 toast(t('appLockOffToast'));
                 router.back();
               }}
-            />
+            />}
             <Muted className="text-center">{t('appLockSub')}</Muted>
           </View>
         )}

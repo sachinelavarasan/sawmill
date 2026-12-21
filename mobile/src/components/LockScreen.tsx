@@ -7,10 +7,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MAX_TRIES, useAppLock } from '../lib/app-lock';
+import { MAX_TRIES, useAppLock, WAIT_AFTER_TRIES_MS } from '../lib/app-lock';
+import { LOCAL_FIRST, LOCAL_ONLY } from '../lib/offline-mode';
 import { useT } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { BrandMark } from './Brand';
+import { PeopleLock } from './lorry-flow/PeopleLock';
 import { PinPad } from './PinPad';
 import { Text } from './text';
 import { Avatar, Button } from './ui';
@@ -48,7 +50,9 @@ export function LockScreen() {
 
   return (
     <View style={[StyleSheet.absoluteFill, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 16 }]} className="z-50 items-center justify-between bg-background px-6">
-      {lock.locked && (
+      {/* offline, a shared phone: who are you, then your PIN */}
+      {lock.locked && LOCAL_ONLY && <PeopleLock />}
+      {lock.locked && !LOCAL_ONLY && (
         <>
           <View className="items-center gap-4">
             <BrandMark size="sm" onDark={false} />
@@ -64,11 +68,17 @@ export function LockScreen() {
             error={error}
             extraKey={lock.biometric ? { icon: 'fingerprint', label: t('useFingerprint'), onPress: () => void lock.unlockWithBiometric(t('unlockPrompt'), t('cancel')) } : undefined}
             onComplete={async (pin) => {
+              const waitMs = lock.blockedUntil - Date.now();
+              if (waitMs > 0) return setError(t('pinWait', { n: Math.ceil(waitMs / 1000) }));
               const ok = await lock.unlockWithPin(pin);
-              if (!ok) setError(t('wrongPin', { n: Math.max(0, MAX_TRIES - lock.tries - 1) }));
+              if (ok) return;
+              // offline: the last wrong try starts a wait instead of signing out
+              if ((LOCAL_ONLY || LOCAL_FIRST) && lock.tries + 1 >= MAX_TRIES) setError(t('pinWait', { n: WAIT_AFTER_TRIES_MS / 1000 }));
+              else setError(t('wrongPin', { n: Math.max(0, MAX_TRIES - lock.tries - 1) }));
             }}
           />
-          <Button kind="ghost" size="md" title={t('usePassword')} onPress={() => void logout()} />
+          {/* offline there is no password: the PIN is the only way in */}
+          {LOCAL_ONLY ? <View /> : <Button kind="ghost" size="md" title={t('usePassword')} onPress={() => void logout()} />}
         </>
       )}
     </View>

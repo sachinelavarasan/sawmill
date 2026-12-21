@@ -320,9 +320,11 @@ export function HeroCard({
 
 export function Pill({ tone, text, icon }: { tone?: Tone; text: string; icon?: IconName }) {
   return (
-    <View className={cn('flex-row items-center gap-1 self-start rounded-full px-2.5 py-[3px]', tone ? TONE_BG[tone] : 'bg-secondary')}>
+    <View className={cn('max-w-full shrink flex-row items-center gap-1 self-start rounded-full px-2.5 py-[3px]', tone ? TONE_BG[tone] : 'bg-secondary')}>
       {icon && <Icon name={icon} size={11} colorClassName={tone ? TONE_ACCENT[tone] : 'accent-muted-foreground'} />}
-      <Text className={cn('text-xs font-semibold', tone ? TONE_TEXT[tone] : 'text-muted-foreground')}>{text}</Text>
+      <Text className={cn('shrink text-xs font-semibold', tone ? TONE_TEXT[tone] : 'text-muted-foreground')} numberOfLines={1}>
+        {text}
+      </Text>
     </View>
   );
 }

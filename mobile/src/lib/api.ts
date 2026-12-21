@@ -60,6 +60,8 @@ export const http = axios.create({
 
 let accessToken: string | null = null;
 let refreshInFlight: Promise<boolean> | null = null;
+/** the last refresh failed only because the server could not be reached (the saved login is still good) */
+let lastRefreshUnreachable = false;
 let onSessionLost: () => void = () => {};
 
 export function setSessionLostHandler(fn: () => void) {
@@ -103,6 +105,7 @@ async function applyAuth(res: AuthResponse) {
 function tryRefresh(): Promise<boolean> {
   refreshInFlight ??= (async () => {
     const token = await getStored(KEYS.refresh);
+    lastRefreshUnreachable = false;
     if (!token) return false;
     try {
       const { data } = await http.post<AuthResponse>('/auth/refresh', { refreshToken: token }, { skipAuthRefresh: true });
@@ -110,6 +113,7 @@ function tryRefresh(): Promise<boolean> {
       return true;
     } catch (e) {
       // keep the token if the server was merely unreachable
+      if (e instanceof ApiError && e.status === 0) lastRefreshUnreachable = true;
       if (e instanceof ApiError && e.status !== 0) {
         accessToken = null;
         await deleteStored(KEYS.refresh);
@@ -165,6 +169,21 @@ export const auth = {
   login: async (username: string, password: string) =>
     applyAuth((await http.post<AuthResponse>('/auth/login', { username, password }, { skipAuthRefresh: true })).data),
   restore: async (): Promise<Profile | null> => ((await tryRefresh()) ? api<Profile>('/auth/me') : null),
+  /**
+   * Like restore, but tells "no saved login" (null) apart from "saved login, no signal" ('offline'),
+   * so the app can open on the profile kept on the phone and work without the server.
+   */
+  restoreOrOffline: async (): Promise<Profile | null | 'offline'> => {
+    if (await tryRefresh()) {
+      try {
+        return await api<Profile>('/auth/me');
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 0) return 'offline';
+        throw e;
+      }
+    }
+    return lastRefreshUnreachable ? 'offline' : null;
+  },
   /** The signed-in user's own settings; returns the updated profile. */
   savePreferences: (body: { uiMode?: UiMode; preferredLanguage?: 'en' | 'ta' }) => api<Profile>('/auth/me/preferences', { method: 'PATCH', body }),
   logout: async () => {

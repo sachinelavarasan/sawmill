@@ -3,6 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Permission, UiMode } from '@timbertrail/shared';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { auth, Profile, setSessionLostHandler } from './api';
+import { localProfile, profileCache } from './local-profile';
+import { LOCAL_FIRST, LOCAL_ONLY } from './offline-mode';
+import { newLockConfig, writeLockConfig } from './pin-store';
 import { releasePushToken } from './push-token';
 import { queryClient } from './query';
 
@@ -13,6 +16,12 @@ interface Session {
   booting: boolean;
   can: (p: Permission) => boolean;
   login: (username: string, password: string) => Promise<Profile>;
+  /** Offline mode: the first start — the mill, its admin and their PIN (and the recovery code they wrote down). Signs in. */
+  setupLocal: (name: string, millName: string, pin: string, language: string, recoveryCode: string) => Promise<void>;
+  /** Offline mode, a shared phone: another person signs in (their PIN already checked by the lock). */
+  switchLocal: (personId: string) => Promise<void>;
+  /** Offline mode: read the signed-in person again (their role or name changed on People). */
+  refreshLocal: () => void;
   logout: () => Promise<void>;
   /** Simple view: only the daily work, big tiles, few words. The default for everyone, the owner too. */
   simple: boolean;
@@ -50,8 +59,7 @@ export function SessionProvider({ children, onLogin }: { children: ReactNode; on
       queryClient.clear();
       setUser(null);
     });
-    auth
-      .restore()
+    (LOCAL_ONLY ? localProfile.restore() : LOCAL_FIRST ? restoreOfflineFirst() : auth.restore())
       .then((p) => {
         setUser(p);
         if (p) onLogin?.(p);
@@ -85,6 +93,7 @@ export function SessionProvider({ children, onLogin }: { children: ReactNode; on
   const login = useCallback(
     async (username: string, password: string) => {
       const p = await auth.login(username, password);
+      if (LOCAL_FIRST) void profileCache.save(p);
       onLogin?.(p);
       setUser(p);
       return p;
@@ -92,9 +101,37 @@ export function SessionProvider({ children, onLogin }: { children: ReactNode; on
     [onLogin],
   );
 
+  const setupLocal = useCallback(async (name: string, millName: string, pin: string, language: string, recoveryCode: string) => {
+    const p = await localProfile.create(name, millName, language, recoveryCode);
+    // the PIN first, so the lock is on before anything is shown
+    await writeLockConfig(p.id, await newLockConfig(pin));
+    onLogin?.(p);
+    setUser(p);
+  }, [onLogin]);
+
+  const switchLocal = useCallback(
+    async (personId: string) => {
+      const p = localProfile.profileOf(personId);
+      if (!p) throw new Error('This person can no longer sign in');
+      await localProfile.signedIn(personId);
+      onLogin?.(p);
+      setUser(p);
+    },
+    [onLogin],
+  );
+
+  const refreshLocal = useCallback(() => {
+    const id = currentId.current;
+    const p = id ? localProfile.profileOf(id) : null;
+    if (p) setUser(p);
+  }, []);
+
   const logout = useCallback(async () => {
+    // offline: there is no other way in, and the records live on this phone; never sign out
+    if (LOCAL_ONLY) return;
     await releasePushToken(); // while still signed in, so the API accepts it
     await auth.logout();
+    void profileCache.clear();
     queryClient.clear(); // nothing from this account stays in memory
     setUser(null);
   }, []);
@@ -110,6 +147,7 @@ export function SessionProvider({ children, onLogin }: { children: ReactNode; on
     cacheMode(id, mode);
     setCachedMode(mode);
     setUser((u) => (u ? { ...u, uiMode: mode } : u)); // show it at once; the server copy follows
+    if (LOCAL_ONLY) return;
     try {
       acceptFor(id)(await auth.savePreferences({ uiMode: mode }));
     } catch {
@@ -121,6 +159,10 @@ export function SessionProvider({ children, onLogin }: { children: ReactNode; on
     const id = currentId.current;
     if (!id) return;
     setUser((u) => (u && u.preferredLanguage !== lang ? { ...u, preferredLanguage: lang } : u));
+    if (LOCAL_ONLY) {
+      void localProfile.setLanguage(id, lang).catch(() => undefined);
+      return;
+    }
     auth.savePreferences({ preferredLanguage: lang }).then(acceptFor(id), () => undefined);
   }, []);
 
@@ -128,10 +170,23 @@ export function SessionProvider({ children, onLogin }: { children: ReactNode; on
   const simple = uiMode === 'simple';
 
   const value = useMemo<Session>(
-    () => ({ user, booting, can: (p) => !!user?.permissions.includes(p), login, logout, simple, setUiMode, saveLanguage }),
-    [user, booting, login, logout, simple, setUiMode, saveLanguage],
+    () => ({ user, booting, can: (p) => !!user?.permissions.includes(p), login, setupLocal, switchLocal, refreshLocal, logout, simple, setUiMode, saveLanguage }),
+    [user, booting, login, setupLocal, switchLocal, refreshLocal, logout, simple, setUiMode, saveLanguage],
   );
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
+}
+
+/**
+ * Offline-first start-up: the saved login, checked with the server when it answers; with no signal
+ * the profile kept on the phone opens the app (the PIN still guards it). The next request that
+ * reaches the server refreshes the login by itself (lib/api.ts).
+ */
+async function restoreOfflineFirst(): Promise<Profile | null> {
+  const r = await auth.restoreOrOffline();
+  if (r === 'offline') return profileCache.read();
+  if (r) void profileCache.save(r);
+  else void profileCache.clear();
+  return r;
 }
 
 export function useSession() {

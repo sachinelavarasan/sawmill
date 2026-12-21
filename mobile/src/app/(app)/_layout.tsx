@@ -2,18 +2,25 @@ import { Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { useCSSVariable } from 'uniwind';
+import { MillSync, useOpenMill } from '../../components/lorry-flow/sync-ui';
 import { toast } from '../../components/toast';
+import { LORRY_FLOW_ONLY } from '../../lib/lorry-mode';
 import { useT } from '../../lib/i18n';
 import { flushPending, usePendingLogs } from '../../lib/offline-logs';
 import { invalidateOperations } from '../../lib/query';
 import { useSession } from '../../lib/session';
 
-/** Everything after login: the tabs, plus records and forms opened full screen on top of them. */
+/**
+ * Everything after login: the tabs, plus records and forms opened full screen on top of them.
+ * In the simple app (lib/lorry-mode.ts) the phone's copy and its background sync live here.
+ */
 export default function AppLayout() {
   const [contentBg] = useCSSVariable(['--color-card']).map(String);
+  // the simple app works on the phone's own copy (lib/mill-store.ts): open it before any screen reads it
+  useOpenMill();
   return (
     <>
-      <PendingLogsSync />
+      {LORRY_FLOW_ONLY ? <MillSync /> : <PendingLogsSync />}
       <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: contentBg } }} />
     </>
   );

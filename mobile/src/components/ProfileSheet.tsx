@@ -22,6 +22,9 @@ import { AppBottomSheet, type SheetHandle } from './bottom-sheet';
 import { Text } from './text';
 import { Avatar, cn, Icon, MenuGroup, MenuRow, Overline, Segmented } from './ui';
 import { LORRY_FLOW_ONLY } from '../lib/lorry-mode';
+import { LOCAL_ONLY } from '../lib/offline-mode';
+import { useAppLock } from '../lib/app-lock';
+import { isAdmin } from '../lib/local-profile';
 
 export const ProfileSheet = forwardRef<SheetHandle>(function ProfileSheet(_, ref) {
   const t = useT();
@@ -33,13 +36,16 @@ export const ProfileSheet = forwardRef<SheetHandle>(function ProfileSheet(_, ref
   const confirm = useConfirm();
   const close = () => (ref as React.RefObject<SheetHandle | null>).current?.close();
   const owner = can(Permission.DASHBOARD_OWNER);
+  const lock = useAppLock();
+  // offline, a shared phone: admin or worker instead of owner or accountant
+  const roleLabel = LOCAL_ONLY ? (isAdmin(user) ? t('admin') : t('worker')) : owner ? t('owner') : t('accountant');
 
   return (
     // medium: identity, two choices and two actions fit without scrolling on most phones
     <AppBottomSheet ref={ref} variant="medium">
       <View className="gap-5 pb-1">
         {/* identity: compact; warm-dark in the dark theme, soft grey in the light one */}
-        <View className={cn('gap-3 overflow-hidden rounded-3xl p-4', dark ? 'bg-hero' : 'bg-background')} accessible accessibilityLabel={`${user.name}, @${user.username}, ${owner ? t('owner') : t('accountant')}, ${user.mill.name}`}>
+        <View className={cn('gap-3 overflow-hidden rounded-3xl p-4', dark ? 'bg-hero' : 'bg-background')} accessible accessibilityLabel={`${user.name}, ${roleLabel}, ${user.mill.name}`}>
           {dark && <Glow variant="card" />}
           <View className="flex-row items-center gap-3">
             <Avatar name={user.name} size="md" tone="saffron" />
@@ -47,12 +53,14 @@ export const ProfileSheet = forwardRef<SheetHandle>(function ProfileSheet(_, ref
               <Text className={cn('text-[17px] font-bold tracking-tight font-display', dark ? 'text-hero-foreground' : 'text-foreground')} numberOfLines={1}>
                 {user.name}
               </Text>
-              <Text className={cn('text-[13px]', dark ? 'text-hero-muted' : 'text-muted-foreground')} numberOfLines={1}>
-                @{user.username}
-              </Text>
+              {!!user.username && (
+                <Text className={cn('text-[13px]', dark ? 'text-hero-muted' : 'text-muted-foreground')} numberOfLines={1}>
+                  @{user.username}
+                </Text>
+              )}
             </View>
             <View className="rounded-full bg-saffron px-2.5 py-1">
-              <Text className="text-xs font-semibold text-saffron-foreground">{owner ? t('owner') : t('accountant')}</Text>
+              <Text className="text-xs font-semibold text-saffron-foreground">{roleLabel}</Text>
             </View>
           </View>
           <View className={cn('flex-row items-center gap-2 border-t pt-3', dark ? 'border-hero-border' : 'border-border')}>
@@ -111,15 +119,40 @@ export const ProfileSheet = forwardRef<SheetHandle>(function ProfileSheet(_, ref
                 }}
               />
             )}
+            {/* offline, a shared phone: the admin's People */}
+            {LOCAL_ONLY && isAdmin(user) && (
+              <MenuRow
+                icon="users"
+                title={t('people')}
+                onPress={() => {
+                  close();
+                  router.push('/people');
+                }}
+              />
+            )}
             <MenuRow
               icon="lock"
-              title={t('securitySignIn')}
+              title={LOCAL_ONLY ? t('changePin') : t('securitySignIn')}
               onPress={() => {
                 close();
-                router.push('/more/settings');
+                // offline: the PIN is the only setting there is (no password, no server)
+                router.push(LOCAL_ONLY ? '/app-lock' : '/more/settings');
               }}
             />
-            <MenuRow
+            {/* offline: log out = back to "Who is using the phone?"; nothing on the phone is removed */}
+            {LOCAL_ONLY && (
+              <MenuRow
+                icon="log-out"
+                tone="bad"
+                title={t('logout')}
+                last
+                onPress={() => {
+                  close();
+                  lock.lockNow();
+                }}
+              />
+            )}
+            {!LOCAL_ONLY && <MenuRow
               icon="log-out"
               tone="bad"
               title={t('logout')}
@@ -131,7 +164,7 @@ export const ProfileSheet = forwardRef<SheetHandle>(function ProfileSheet(_, ref
                 const message = waiting ? `${t('pendingLogs', { n: waiting })}. ${t('logoutPendingNote')}` : t('logoutConfirm');
                 if (await confirm({ title: t('logout'), message, confirmText: t('logout'), cancelText: t('cancel'), destructive: true })) await logout();
               }}
-            />
+            />}
           </MenuGroup>
         </View>
       </View>

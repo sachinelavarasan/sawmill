@@ -11,6 +11,7 @@
  *
  * Tapping a notification opens the record it is about — also when the tap starts the app.
  */
+import { LOCAL_ONLY } from './offline-mode';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -183,8 +184,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0);
   const refresh = useCallback(() => setAttempt((a) => a + 1), []);
 
-  // register the push token for the signed-in account
+  // register the push token for the signed-in account (offline mode: no server to send it to)
   useEffect(() => {
+    if (LOCAL_ONLY) return;
     if (!user) {
       setToken(null);
       return;

@@ -10,37 +10,29 @@
  *  - Unlock: the PIN, or fingerprint if turned on. "Use password instead" signs out (the password
  *    always works). Five wrong PINs in a row also sign out.
  *
+ * Offline mode with several people on one phone (lib/local-profile.ts): the lock screen lists them;
+ * a person taps their name and enters their own PIN (`unlockAs`), which signs them in. "Switch
+ * person" locks the app (`lockNow`) so the next person can choose themselves.
+ *
  * Fingerprint caveat: Android accepts ANY fingerprint saved on the phone, so on a shared phone
  * the setup screen recommends the PIN alone.
  */
-import * as Crypto from 'expo-crypto';
 import * as LocalAuthentication from 'expo-local-authentication';
-import * as SecureStore from 'expo-secure-store';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { LOCAL_FIRST, LOCAL_ONLY } from './offline-mode';
+import { hashPin, type LockConfig, newLockConfig, readLockConfig as readConfig, writeLockConfig } from './pin-store';
 import { useSession } from './session';
 
 export const PIN_LENGTH = 4;
 export const MAX_TRIES = 5;
 const LOCK_AFTER_MS = 3 * 60_000;
-
-interface LockConfig {
-  salt: string;
-  hash: string;
-  biometric: boolean;
-}
-
-const keyFor = (userId: string) => `timbertrail_lock_${userId}`;
-const hashPin = (salt: string, pin: string) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${salt}:${pin}`);
-
-async function readConfig(userId: string): Promise<LockConfig | null> {
-  try {
-    const raw = await SecureStore.getItemAsync(keyFor(userId));
-    return raw ? (JSON.parse(raw) as LockConfig) : null;
-  } catch {
-    return null;
-  }
-}
+/**
+ * Offline-first: after MAX_TRIES wrong PINs, a wait instead of signing out — signing in again needs
+ * the server, and the phone may have no signal for days.
+ */
+const WAIT_NOT_SIGN_OUT = LOCAL_ONLY || LOCAL_FIRST;
+export const WAIT_AFTER_TRIES_MS = 30_000;
 
 /** Does this phone have a fingerprint reader with a fingerprint saved? */
 export async function biometricAvailable(): Promise<boolean> {
@@ -63,6 +55,8 @@ interface AppLock {
   checking: boolean;
   /** wrong PINs so far on this lock screen */
   tries: number;
+  /** offline mode: no PIN is taken before this time (ms), after too many wrong ones */
+  blockedUntil: number;
   enable: (pin: string, biometric: boolean) => Promise<void>;
   setBiometric: (on: boolean) => Promise<void>;
   disable: () => Promise<void>;
@@ -71,17 +65,24 @@ interface AppLock {
   unlockWithBiometric: (prompt: string, cancel: string) => Promise<boolean>;
   /** confirm the current PIN (to turn the lock off or change it) without touching the lock state */
   checkPin: (pin: string) => Promise<boolean>;
+  /** shared phone: this person's PIN; right → they are signed in and the app opens */
+  unlockAs: (personId: string, pin: string) => Promise<boolean>;
+  /** shared phone: show the lock now (Switch person) */
+  lockNow: () => void;
+  /** a new PIN for anyone (admin reset, recovery code); the signed-in person's lock is updated too */
+  setPinFor: (personId: string, pin: string) => Promise<void>;
 }
 
 const Ctx = createContext<AppLock | null>(null);
 
 export function AppLockProvider({ children }: { children: ReactNode }) {
-  const { user, booting, logout } = useSession();
+  const { user, booting, logout, switchLocal } = useSession();
   const userId = user?.id ?? null;
   const [config, setConfig] = useState<LockConfig | null>(null);
   const [locked, setLocked] = useState(false);
   const [checking, setChecking] = useState(true);
   const [tries, setTries] = useState(0);
+  const [blockedUntil, setBlockedUntil] = useState(0);
   /** the fingerprint prompt itself can send the app to the background: don't count that */
   const authenticating = useRef(false);
   const backgroundSince = useRef<number | null>(null);
@@ -135,8 +136,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   const save = useCallback(
     async (c: LockConfig | null) => {
       if (!userId) return;
-      if (c) await SecureStore.setItemAsync(keyFor(userId), JSON.stringify(c));
-      else await SecureStore.deleteItemAsync(keyFor(userId));
+      await writeLockConfig(userId, c);
       setConfig(c);
     },
     [userId],
@@ -151,9 +151,9 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
       locked: locked && !!config,
       checking,
       tries,
+      blockedUntil,
       enable: async (pin, biometric) => {
-        const salt = Crypto.randomUUID();
-        await save({ salt, hash: await hashPin(salt, pin), biometric });
+        await save(await newLockConfig(pin, biometric));
       },
       setBiometric: async (on) => {
         if (config) await save({ ...config, biometric: on });
@@ -161,6 +161,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
       disable: () => save(null),
       checkPin,
       unlockWithPin: async (pin) => {
+        if (Date.now() < blockedUntil) return false;
         if (await checkPin(pin)) {
           setTries(0);
           setLocked(false);
@@ -168,11 +169,41 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
         }
         const next = tries + 1;
         setTries(next);
-        if (next >= MAX_TRIES) {
+        if (next >= MAX_TRIES && WAIT_NOT_SIGN_OUT) {
+          setTries(0);
+          setBlockedUntil(Date.now() + WAIT_AFTER_TRIES_MS);
+        } else if (next >= MAX_TRIES) {
           setLocked(false);
           await logout(); // the password is the way back in
         }
         return false;
+      },
+      unlockAs: async (personId, pin) => {
+        if (Date.now() < blockedUntil) return false;
+        const c = personId === userId ? config : await readConfig(personId);
+        if (c && (await hashPin(c.salt, pin)) === c.hash) {
+          setTries(0);
+          // another person: sign them in (their lock setting is read for them; the app opens)
+          if (personId !== userId) await switchLocal(personId);
+          setLocked(false);
+          return true;
+        }
+        const next = tries + 1;
+        setTries(next);
+        if (next >= MAX_TRIES) {
+          setTries(0);
+          setBlockedUntil(Date.now() + WAIT_AFTER_TRIES_MS);
+        }
+        return false;
+      },
+      lockNow: () => {
+        setTries(0);
+        setLocked(true);
+      },
+      setPinFor: async (personId, pin) => {
+        const c = await newLockConfig(pin, personId === userId ? !!config?.biometric : false);
+        await writeLockConfig(personId, c);
+        if (personId === userId) setConfig(c);
       },
       unlockWithBiometric: async (promptMessage, cancelLabel) => {
         if (!config?.biometric) return false;
@@ -193,7 +224,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [config, locked, checking, tries, save, checkPin, logout],
+    [config, locked, checking, tries, blockedUntil, save, checkPin, logout, userId, switchLocal],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
